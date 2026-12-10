@@ -4303,11 +4303,29 @@ const FIN_SERVICOS = ['Fisioterapia','Fisioterapia pélvica','TO infantil','TO m
 
 // Regras de repasse combinadas com a gestão (out/2026). Mudou o combinado,
 // muda aqui - é o único lugar.
+// Fisioterapia (qualquer variação: Programa, Avulsa, Domiciliar...), menos a pélvica
+const ehServicoFisio = nome => { const n = normalizar(nome||''); return n.startsWith('fisioterapia') && !/pelvic/.test(n); };
+// Taxa da forma de pagamento: crédito parcelado 15%, crédito à vista 7%
+// ("Cartão" antigo conta como crédito à vista); Pix e o resto, inteiro
+function taxaDaForma(forma) {
+  const n = normalizar(forma||'');
+  if(/parcel/.test(n)) return {k:'credito_parcelado', rot:'crédito parcelado'};
+  if(/credito/.test(n) || n==='cartao') return {k:'credito_vista', rot:'crédito à vista'};
+  return {k:'pix', rot: n ? (forma) : 'sem forma informada'};
+}
+// Botões de baixa rápida: o crédito precisa dizer se foi à vista ou parcelado,
+// por causa da taxa que sai do repasse da coordenação da fisioterapia
+const FORMAS_RAPIDAS = [['Pix','Pix'],['Cartão de crédito à vista','Crédito à vista'],['Cartão de crédito parcelado','Crédito parcelado'],['Cartão de débito','Débito'],['Dinheiro','Dinheiro']];
 const REPASSE = {
   porSessao: {'Fisioterapia':40, 'Fisioterapia pélvica':65, 'TO infantil':80, 'TO mão':117},
   turnoPilates: 140,                 // instrutora: por turno de 4 horas no dia
   coordPilatesPct: 0.10,             // sobre o previsto das mensalidades do mês
-  coordFisioBase: 5000,              // (recebido da fisioterapia no mês − 5.000) ÷ 2
+  // Coordenação da Fisioterapia: sobre o que entrou da fisio no mês (sessões
+  // e pacotes), tira 6% de IR e a taxa do cartão; separa R$ 40 por sessão
+  // atendida para o caixa dos atendimentos; o que sobra ÷ 2
+  coordFisioIR: 0.06,
+  coordFisioTaxa: {pix:0, credito_vista:0.07, credito_parcelado:0.15},
+  coordFisioCaixaSessao: 40,
   coordFisioServicos: ['Fisioterapia'],
   coordTOPorSessao: 40,              // por sessão de TO infantil
   coordTOServicos: ['TO infantil'],
@@ -4329,7 +4347,7 @@ const FIN_CONFIG = {
       {k:'dia_vencimento', label:'Dia de vencimento', tipo:'numero'},
       {k:'pago', label:'Pago?', tipo:'select', opcoes:['Não','Sim'], padrao:'Não'},
       {k:'data_pagamento', label:'Data de pagamento', tipo:'data'},
-      {k:'forma_pagamento', label:'Forma de pagamento', tipo:'select', opcoes:['','Pix','Cartão','Dinheiro','Boleto','Outro']},
+      {k:'forma_pagamento', label:'Forma de pagamento', tipo:'select', opcoes:['','Pix','Cartão de crédito à vista','Cartão de crédito parcelado','Cartão de débito','Dinheiro','Boleto','Outro','Cartão']},
       {k:'status', label:'Situação do aluno', tipo:'select', opcoes:['Ativo','Inativo'], padrao:'Ativo'},
     ],
     colunas: ['nome','valor_plano','pago','cobrar','dia_vencimento','plano','data_pagamento'],
@@ -4347,7 +4365,7 @@ const FIN_CONFIG = {
       {k:'valor', label:'Valor cobrado (R$)', tipo:'numero'},
       {k:'pago', label:'Pago?', tipo:'select', opcoes:['Não','Sim'], padrao:'Não'},
       {k:'data_pagamento', label:'Data de pagamento', tipo:'data'},
-      {k:'forma_pagamento', label:'Forma de pagamento', tipo:'select', opcoes:['','Pix','Cartão','Dinheiro','Boleto','Outro']},
+      {k:'forma_pagamento', label:'Forma de pagamento', tipo:'select', opcoes:['','Pix','Cartão de crédito à vista','Cartão de crédito parcelado','Cartão de débito','Dinheiro','Boleto','Outro','Cartão']},
     ],
     colunas: ['paciente','valor','pago','servico','profissional','sessoes','data'],
   },
@@ -4654,7 +4672,7 @@ function desenharFicha() {
       <div class="ff-bt">${i.r.pendente?'':`<button class="ff-link" style="margin-right:8px" onclick="pedirAprovacao('exclusao','${i.tabela}',_ficha.itens.find(x=>String(x.id)==='${esc(i.id)}').r,()=>carregarFichaFinanceira(_ficha.el,_ficha.alvo))">excluir</button>`}${i.pago
         ? `<button class="ff-link" onclick="desfazerPagamento('${esc(i.id)}')">desfazer</button>`
         : `<div class="ff-rec" id="ffr_${esc(i.id)}"><button class="ff-ok" onclick="this.parentNode.classList.add('abre')">Recebi</button>
-            <span class="ff-formas">${['Pix','Cartão','Dinheiro'].map(f=>`<button onclick="registrarPagamento('${esc(i.id)}','${f}')">${f}</button>`).join('')}</span></div>`}</div>
+            <span class="ff-formas">${FORMAS_RAPIDAS.map(([f,t])=>`<button onclick="registrarPagamento('${esc(i.id)}','${f}')">${t}</button>`).join('')}</span></div>`}</div>
     </div>`).join('')}`).join('')
   : `<div class="pt-nota" style="text-align:center;padding:18px 0">Nenhuma cobrança registrada para ${esc(String(alvo.nome||'').split(' ')[0])} ainda.</div>`}`;
 }
@@ -4956,7 +4974,7 @@ function desenharFechamento(el) {
         <td class="r fe-perda">${g.perda?'−'+fmtMoeda(g.perda):'—'}</td>
         <td>${g.pago?'<span class="chip ch-sage">Pago</span>':g.parcial?'<span class="chip ch-amber">Parcial</span>':g.previsto?`<span class="chip ch-gray">${fmtMoeda(g.aberto + g.faltandoValor)}</span>`:'—'}</td>
         <td class="fe-acoes">${!g.pago && g.linhas.length && !g.faltando.length && !g.semValor.length ? `<span class="ff-rec" id="feR${i}"><button class="ff-ok" onclick="this.parentNode.classList.add('abre')">Recebi</button>
-            <span class="ff-formas">${['Pix','Cartão','Dinheiro'].map(f=>`<button onclick="receberFechamento(${i},'${f}')">${f}</button>`).join('')}</span></span>` : ''}
+            <span class="ff-formas">${FORMAS_RAPIDAS.map(([f,t])=>`<button onclick="receberFechamento(${i},'${f}')">${t}</button>`).join('')}</span></span>` : ''}
           ${g.faltando.length?`<button class="backbtn" onclick="lancarFaltantes(${i})">Lançar ${g.faltando.length}</button>`:''}
           ${!g.pago && g.tel && g.previsto ? `<a class="chip ch-sage" style="text-decoration:none" target="_blank" rel="noopener" href="${linkCobrancaFechamento(g, prox, venc)}">cobrar</a>`:''}</td>
       </tr>`).join('')}</tbody></table></div>`
@@ -5390,10 +5408,11 @@ function calcularRepasses(D, mes) {
   const porProfServ = {};
   ser.forEach(r=>{
     if(comissaoDe(r.profissional)) return;
-    const valor = REPASSE.porSessao[r.servico];
+    const serv = REPASSE.porSessao[r.servico]!=null ? r.servico : ehServicoFisio(r.servico) ? 'Fisioterapia' : r.servico;
+    const valor = REPASSE.porSessao[serv];
     if(valor==null) return;
-    const k = chave(r.profissional)+'|'+r.servico;
-    const g = porProfServ[k] = porProfServ[k] || {nome:r.profissional, servico:r.servico, sessoes:0};
+    const k = chave(r.profissional)+'|'+serv;
+    const g = porProfServ[k] = porProfServ[k] || {nome:r.profissional, servico:serv, sessoes:0};
     g.sessoes += numDe(r.sessoes)||1;
   });
   Object.values(porProfServ).forEach(g=>{
@@ -5411,12 +5430,25 @@ function calcularRepasses(D, mes) {
   // Coordenações
   const pilPrev = D.pilates.filter(r=>String(r.mes||'')===mes && String(r.status||'Ativo')!=='Inativo')
     .reduce((s,r)=>s+numDe(r.valor_plano),0);
-  const fisioCaixa = D.servicos.filter(r=>REPASSE.coordFisioServicos.includes(r.pacote_servico||r.servico) && ehPago(r) && mesDoCaixa(r)===mes)
-    .reduce((s,r)=>s+numDe(r.valor),0);
+  // Fisioterapia: entradas do mês (sessões avulsas e pacotes)
+  const fisioEntradas = D.servicos.filter(r=>ehServicoFisio(r.pacote_servico||r.servico) && ehPago(r) && mesDoCaixa(r)===mes);
+  const fz = {bruto:0, ir:0, taxa:0, porForma:{}};
+  fisioEntradas.forEach(r=>{ const v = numDe(r.valor), t = taxaDaForma(r.forma_pagamento), pct = REPASSE.coordFisioTaxa[t.k]||0;
+    fz.bruto += v; fz.ir += v*REPASSE.coordFisioIR; fz.taxa += v*pct;
+    const g = fz.porForma[t.rot] = fz.porForma[t.rot] || {v:0, pct}; g.v += v; });
+  const fisioSessoes = ser.filter(r=>ehServicoFisio(r.servico)).reduce((s,r)=>s+(numDe(r.sessoes)||1),0);
+  const fisioLiquido = fz.bruto - fz.ir - fz.taxa, fisioCaixaAt = fisioSessoes*REPASSE.coordFisioCaixaSessao;
+  const fisioCoord = Math.max(0, (fisioLiquido - fisioCaixaAt)/2);
   const sessoesTO = ser.filter(r=>REPASSE.coordTOServicos.includes(r.servico)).reduce((s,r)=>s+(numDe(r.sessoes)||1),0);
   const coord = [
     {nome:'Coordenação do Pilates', t:`${Math.round(REPASSE.coordPilatesPct*100)}% de ${fmtMoeda(pilPrev)} (mensalidades previstas)`, v:pilPrev*REPASSE.coordPilatesPct},
-    {nome:'Coordenação da Fisioterapia', t:`(${fmtMoeda(fisioCaixa)} recebidos − ${fmtMoeda(REPASSE.coordFisioBase)}) ÷ 2${fisioCaixa<=REPASSE.coordFisioBase?' · abaixo da base, sem repasse':''}`, v:Math.max(0,(fisioCaixa-REPASSE.coordFisioBase)/2)},
+    {nome:'Coordenação da Fisioterapia', t:[
+      `${fmtMoeda(fz.bruto)} recebidos da fisioterapia (sessões e pacotes)`+(Object.keys(fz.porForma).length?': '+Object.entries(fz.porForma).map(([k,g])=>`${k} ${fmtMoeda(g.v)}`).join(' · '):''),
+      `− ${fmtMoeda(fz.ir)} de IR (6%)`,
+      `− ${fmtMoeda(fz.taxa)} de taxa de cartão (crédito à vista 7%, parcelado 15%; Pix inteiro)`,
+      `= ${fmtMoeda(fisioLiquido)} líquido`,
+      `− ${fmtMoeda(fisioCaixaAt)} para o caixa dos atendimentos (${fisioSessoes} ${fisioSessoes===1?'sessão':'sessões'} × ${fmtMoeda(REPASSE.coordFisioCaixaSessao)})`,
+      `÷ 2 = ${fmtMoeda(fisioCoord)}${fisioLiquido<=fisioCaixaAt?' · líquido não cobre o caixa dos atendimentos, sem repasse':''}`], v:fisioCoord},
     {nome:'Coordenação da TO', t:`${sessoesTO} ${sessoesTO===1?'sessão':'sessões'} de TO infantil × ${fmtMoeda(REPASSE.coordTOPorSessao)}`, v:sessoesTO*REPASSE.coordTOPorSessao},
   ];
 
@@ -5460,7 +5492,7 @@ function desenharRepasses() {
       : `<div class="pt-nota" style="margin:0">Nenhuma sessão ou turno lançado neste mês.</div>`}
 
     <div class="hist-tit" style="margin:16px 0 8px">Coordenações</div>
-    ${R.coord.map(c=>repLinhaHTML(c.nome, [c.t], c.v)).join('')}
+    ${R.coord.map(c=>repLinhaHTML(c.nome, Array.isArray(c.t)?c.t:[c.t], c.v)).join('')}
   </div>
 
   <div class="card" style="margin-bottom:12px">
@@ -7032,7 +7064,7 @@ function venderPacote(pacId) {
       <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13.5px"><input type="checkbox" id="pkPrimPaga" checked onchange="pkParcelasPrevia()"> A 1ª parcela foi paga na venda</label>
     </div>
     <div class="fg fa" id="pkFormaBox"><label class="fl" for="pkForma">Forma de pagamento</label>
-      <select class="fs" id="pkForma"><option>Pix</option><option>Cartão de crédito</option><option>Cartão de débito</option><option>Dinheiro</option><option>Transferência</option></select></div>
+      <select class="fs" id="pkForma"><option>Pix</option><option>Cartão de crédito à vista</option><option>Cartão de crédito parcelado</option><option>Cartão de débito</option><option>Dinheiro</option><option>Transferência</option></select></div>
     <div class="agx-prev" id="pkPrev"></div>
     <div class="fg"><label class="fl" for="pkObs">Observação</label><input class="fi" id="pkObs" placeholder="Ex.: condição especial, combinado com a família"></div>
     <div class="err" id="pkErr" style="display:none"></div>
