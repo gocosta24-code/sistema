@@ -2896,33 +2896,56 @@ function sessaoConsomePacote(status) {
   if (status === 'justificada') return String(c.pacote_justificada_consome||'') === 'sim';
   return false;
 }
+// Pacote ativo do paciente para uma sessao: primeiro o do mesmo servico,
+// senao o mais antigo que ainda tem saldo (qualquer servico, menos Pilates,
+// que funciona por plano). Assim qualquer agendamento de quem tem pacote
+// ativo usa o pacote.
+function pacoteParaSessao(P, pid, serv, dia, exigeSaldo) {
+  if (!pid || /pilates/.test(serv)) return null;
+  const cand = P.lista.filter(function(o){
+    return String(o.paciente_id) === String(pid) && o.status !== 'encerrado' && !/pilates/.test(semAcento(o.servico))
+      && (!exigeSaldo || o.consumo.length < o.sessoes) && (!o.validade || String(o.validade) >= dia);
+  }).sort(function(a,b){
+    const ma = semAcento(a.servico) === serv ? 0 : 1, mb = semAcento(b.servico) === serv ? 0 : 1;
+    return (ma - mb) || String(a.data_venda).localeCompare(String(b.data_venda)) || String(a.criado_em).localeCompare(String(b.criado_em));
+  });
+  return cand[0] || null;
+}
+// Na hora de agendar: a sessao ja nasce ligada ao pacote (aparece no painel
+// como agendada). So desconta quando vira "realizado" (ou falta, se a regra mandar).
+function vincularPacoteAoAgendar(ev, pid, servico, inicio) {
+  try {
+    const dia = Utilities.formatDate(inicio, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    const o = pacoteParaSessao(lerPacotes(), pid, semAcento(servico), dia, false);
+    if (o) ev.setTag('pacote_id', o.id);
+  } catch (e) {}
+}
 function consumirPacote(ev, prof, status) {
   const pid = String(ev.getTag('paciente_id')||''), serv = semAcento(ev.getTag('servico'));
-  if (!pid || !serv) return '';
-  const P = lerPacotes(), atual = ev.getTag('pacote_id');
-  if (atual) {
-    const o = P.lista.filter(function(x){ return x.id === atual; })[0];
-    if (o) { o.consumo.forEach(function(c){ if (c.evento_id === ev.getId()) c.status = status; }); gravarPacote(P, o); return o.id; }
-  }
-  const dia = Utilities.formatDate(ev.getStartTime(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const cand = P.lista.filter(function(o){
-    return String(o.paciente_id) === pid && semAcento(o.servico) === serv && o.status !== 'encerrado'
-      && o.consumo.length < o.sessoes && String(o.data_venda||'') <= dia && (!o.validade || String(o.validade) >= dia);
-  }).sort(function(a,b){ return String(a.data_venda).localeCompare(String(b.data_venda)) || String(a.criado_em).localeCompare(String(b.criado_em)); });
-  if (!cand.length) return '';
-  const o = cand[0];
-  o.consumo.push({evento_id: ev.getId(), data: ev.getStartTime().toISOString(), profissional: prof.nome, status: status});
+  if (!pid) return '';
+  const P = lerPacotes(), atual = ev.getTag('pacote_id'), eid = ev.getId();
+  const reg = {evento_id: eid, data: ev.getStartTime().toISOString(), profissional: prof.nome, status: status};
+  const ja = P.lista.filter(function(o){ return o.consumo.some(function(c){ return c.evento_id === eid; }); })[0];
+  if (ja) { ja.consumo.forEach(function(c){ if (c.evento_id === eid) c.status = status; }); gravarPacote(P, ja); return ja.id; }
+  let o = atual ? P.lista.filter(function(x){ return x.id === atual && x.status !== 'encerrado' && x.consumo.length < x.sessoes; })[0] : null;
+  if (!o) o = pacoteParaSessao(P, pid, serv, Utilities.formatDate(ev.getStartTime(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), true);
+  if (!o) return '';
+  o.consumo.push(reg);
   o.consumo.sort(function(a,b){ return String(a.data).localeCompare(String(b.data)); });
   gravarPacote(P, o);
   ev.setTag('pacote_id', o.id);
   return o.id;
 }
-function devolverPacote(ev) {
+// Tira a sessao do consumo. Ao desmarcar a presenca, continua ligada ao
+// pacote (agendada); ao excluir o atendimento, solta de vez.
+function devolverPacote(ev, soltar) {
   const id = ev.getTag('pacote_id');
   if (!id) return;
   const P = lerPacotes(), o = P.lista.filter(function(x){ return x.id === id; })[0];
-  if (o) { o.consumo = o.consumo.filter(function(c){ return c.evento_id !== ev.getId(); }); gravarPacote(P, o); }
-  ev.deleteTag('pacote_id');
+  if (o && o.consumo.some(function(c){ return c.evento_id === ev.getId(); })) {
+    o.consumo = o.consumo.filter(function(c){ return c.evento_id !== ev.getId(); }); gravarPacote(P, o);
+  }
+  if (soltar) ev.deleteTag('pacote_id');
 }
 function listarPacotes(body, token) {
   const perfil = perfilDaEquipe(token);
@@ -3119,6 +3142,7 @@ function salvarEvento(body, token) {
     ev = cal.createEvent(titulo, inicio, fim, {description: String(body.obs||'')});
     ev.setTag('origem', 'sistema');
     if (pid && ehPrimeiraVez(pid, inicio, ev.getId())) ev.setTag('primeira', '1');
+    if (pid) vincularPacoteAoAgendar(ev, pid, body.servico, inicio);
   }
   ev.setTag('paciente_id', pid);
   ev.setTag('servico', String(body.servico||''));
@@ -3154,7 +3178,7 @@ function statusEvento(body, token) {
   let lancamento = '', pacote = '';
   // Sessao de pacote: desconta do pacote e nao vira cobranca avulsa
   if (sessaoConsomePacote(body.status)) pacote = consumirPacote(r.ev, r.prof, body.status);
-  else devolverPacote(r.ev);
+  else devolverPacote(r.ev, false);
   if (body.status === 'realizado' && !pacote) lancamento = lancarAtendimento(r.ev, r.prof);
   else if (body.status !== 'realizado') lancamento = retirarLancamento(r.ev);
   else lancamento = 'pacote';
@@ -3227,7 +3251,7 @@ function precoDoCatalogo(servico) {
 function excluirEvento(body, token) {
   const r = eventoComPermissao(body, token);
   if (r.erro) return {ok:false, erro:r.erro};
-  devolverPacote(r.ev);
+  devolverPacote(r.ev, true);
   r.ev.deleteEvent();
   return {ok:true};
 }
@@ -3429,7 +3453,8 @@ function historicoPaciente(body, token) {
       inicio: ev.getStartTime().toISOString(), fim: ev.getEndTime().toISOString(),
       servico: ev.getTag('servico') || '', sala: salaDaDescricao(ev.getDescription()),
       status: ev.getTag('status') || '', aviso: ev.getTag('aviso_paciente') || '',
-      confirmado_paciente: ev.getTag('confirmado_paciente') || ''};
+      confirmado_paciente: ev.getTag('confirmado_paciente') || '', pacote_id: ev.getTag('pacote_id') || '',
+      reposicao: /^Reposi/m.test(ev.getDescription() || '')};
   });
   return {ok:true, dados: dados};
 }
