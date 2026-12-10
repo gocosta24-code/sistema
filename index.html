@@ -823,6 +823,20 @@ tr.pc-atencao td:first-child{box-shadow:inset 3px 0 0 var(--amber);}
 .pk-sub{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--ink3);margin-top:5px;}
 .pk-barra{height:7px;border-radius:4px;background:var(--bor);overflow:hidden;margin-top:7px;}
 .pk-barra i{display:block;height:100%;background:var(--teal);border-radius:4px;}
+.pk-barra{display:flex;}
+.pk-barra i.pk-ag{background:repeating-linear-gradient(135deg,var(--teal) 0 3px,#bfe0d8 3px 6px);border-radius:0;}
+.pk-item.pk-grave{border-left:3px solid var(--rose);padding-left:10px;}
+.pk-item.pk-aten{border-left:3px solid var(--amber);padding-left:10px;}
+.pk-als{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;}
+.pk-al{font-size:11.5px;border-radius:8px;padding:1px 7px;font-weight:600;}
+.pk-al-r{background:#f6e1df;color:#9b2c22;} .pk-al-a{background:#f7ecd5;color:#7a5410;} .pk-al-i{background:var(--sur2);color:var(--ink3);}
+.pk-nums{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:12px;}
+.pk-nums div{background:var(--sur2);border-radius:10px;padding:8px 4px;text-align:center;display:flex;flex-direction:column;}
+.pk-nums b{font-size:18px;} .pk-nums span{font-size:11px;color:var(--ink3);}
+.pk-ses{display:flex;justify-content:space-between;gap:8px;padding:7px 0 7px 10px;border-bottom:1px solid var(--bor);font-size:13.5px;border-left:3px solid var(--bor);}
+.pk-ses b{font-weight:500;text-align:right;}
+.pk-ses-ok{border-left-color:var(--teal);} .pk-ses-al{border-left-color:var(--rose);} .pk-ses-al b{color:var(--rose);} .pk-ses-fut{border-left-color:#bfe0d8;}
+.pk-ok{width:54px;height:54px;border-radius:50%;background:var(--teal);color:#fff;font-size:28px;display:flex;align-items:center;justify-content:center;margin:6px auto 0;}
 .pk-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;}
 .pk-resumo div{background:var(--card,#fff);border:1px solid var(--bor);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;}
 .pk-resumo b{font-size:22px;}
@@ -2116,6 +2130,10 @@ function demoAgenda(action, body) {
     let e = DEMO_DB.agenda.find(x=>x.id===body.evento_id);
     if(!e) { e = {id:'ev'+Date.now(), agenda_email:prof.email, status:'', do_sistema:true};
       const pid = body.paciente_id||'';
+      if(pid && !/pilates/i.test(body.servico||'')) { const dia = diaISO(ini);
+        const o = (DEMO_DB.pacotes||[]).filter(o=>o.paciente_id===pid && o.status!=='encerrado' && !/pilates/i.test(o.servico) && (!o.validade||o.validade>=dia))
+          .sort((a,b)=>((normalizar(a.servico)===normalizar(body.servico)?0:1)-(normalizar(b.servico)===normalizar(body.servico)?0:1)) || String(a.data_venda).localeCompare(String(b.data_venda)))[0];
+        if(o) e.pacote_id = o.id; }
       if(pid && !(DEMO_DB.evolucoes||[]).some(v=>String(v.paciente_id)===String(pid))
          && !DEMO_DB.agenda.some(x=>x.paciente_id===pid && x.tipo!=='reuniao' && new Date(x.inicio)<ini && x.status!=='falta' && x.status!=='justificada')) e.primeira = true;
       DEMO_DB.agenda.push(e); }
@@ -2138,11 +2156,12 @@ function demoAgenda(action, body) {
       if(at) { at.consumo.forEach(c=>{ if(c.evento_id===e.id) c.status=e.status; }); pacote = at.id; }
       else {
         const dia = diaISO(new Date(e.inicio));
-        const o = (DEMO_DB.pacotes||[]).filter(o=>o.paciente_id===e.paciente_id && normalizar(o.servico)===normalizar(e.servico) && o.status!=='encerrado'
-          && o.consumo.length < o.sessoes && String(o.data_venda)<=dia && (!o.validade || o.validade>=dia)).sort((a,b)=>String(a.data_venda).localeCompare(String(b.data_venda)))[0];
+        const lig = e.pacote_id && pkDe(e.pacote_id);
+        const o = (lig && lig.status!=='encerrado' && lig.consumo.length < lig.sessoes) ? lig : /pilates/i.test(e.servico||'') ? null : (DEMO_DB.pacotes||[]).filter(o=>o.paciente_id===e.paciente_id && !/pilates/i.test(o.servico) && o.status!=='encerrado'
+          && o.consumo.length < o.sessoes && (!o.validade || o.validade>=dia)).sort((a,b)=>((normalizar(a.servico)===normalizar(e.servico)?0:1)-(normalizar(b.servico)===normalizar(e.servico)?0:1)) || String(a.data_venda).localeCompare(String(b.data_venda)))[0];
         if(o) { o.consumo.push({evento_id:e.id, data:e.inicio, profissional:prof.nome, status:e.status}); o.consumo.sort((a,b)=>a.data.localeCompare(b.data)); e.pacote_id = o.id; pacote = o.id; }
       }
-    } else if(e.pacote_id) { const o = pkDe(e.pacote_id); if(o) o.consumo = o.consumo.filter(c=>c.evento_id!==e.id); e.pacote_id = ''; }
+    } else if(e.pacote_id) { const o = pkDe(e.pacote_id); if(o) o.consumo = o.consumo.filter(c=>c.evento_id!==e.id); }
     // Mesmo comportamento do Code.gs (lancarAtendimento / retirarLancamento)
     const fin = DEMO_DB.financeiro_servicos = DEMO_DB.financeiro_servicos||[];
     let lancamento = '';
@@ -6972,18 +6991,86 @@ function infoPacote(o, fin) {
     renovar: ativo && restam<=PAC_RESTAM_AVISO, vencendo: ativo && dias!==null && dias<=PAC_DIAS_AVISO};
 }
 
-function barraPacote(i) {
-  const pct = i.n ? Math.round(i.usadas/i.n*100) : 0;
-  return `<div class="pk-barra" role="img" aria-label="${i.usadas} de ${i.n} sessões usadas"><i style="width:${pct}%"></i></div>`;
+// ── Acompanhamento dos pacotes pela agenda ──
+// Cada sessão agendada para quem tem pacote ativo já nasce ligada a ele
+// (etiqueta pacote_id). Daqui sai: agendadas, sem agendar, faltas,
+// reposições, presença esquecida e os sinais de alerta.
+function pacoteDaSessao(e, lista) {
+  if(e.pacote_id) return lista.find(o=>String(o.id)===String(e.pacote_id)) || null;
+  if(e.tipo==='reuniao' || /pilates/i.test(e.servico||'')) return null;
+  const dia = diaISO(new Date(e.inicio));
+  const cand = lista.filter(o=>String(o.paciente_id)===String(e.paciente_id) && o.status!=='encerrado' && !/pilates/i.test(o.servico)
+    && String(o.data_venda||'').slice(0,10) <= dia && (!o.validade || String(o.validade).slice(0,10) >= dia))
+    .sort((a,b)=>((normalizar(a.servico)===normalizar(e.servico)?0:1)-(normalizar(b.servico)===normalizar(e.servico)?0:1)) || String(a.data_venda).localeCompare(String(b.data_venda)));
+  return cand[0] || null;
+}
+function sessoesDosPacotes(lista, evs) {
+  const por = {};
+  (evs||[]).forEach(e=>{ if(!e.paciente_id) return; const o = pacoteDaSessao(e, lista); if(o) (por[o.id] = por[o.id] || []).push(e); });
+  Object.values(por).forEach(a=>a.sort((x,y)=>String(x.inicio).localeCompare(String(y.inicio))));
+  return por;
+}
+function monitorPacote(o, i, evs) {
+  const agora = new Date(), cons = Array.isArray(o.consumo) ? o.consumo : [];
+  const ids = new Set(cons.map(c=>c.evento_id));
+  const L = evs || [];
+  const fut = L.filter(e=>new Date(e.inicio) >= agora && !ehAusencia(e.status) && !ids.has(e.id));
+  const semPresenca = L.filter(e=>new Date(e.fim||e.inicio) < agora && !e.status && !ids.has(e.id));
+  const faltas = L.filter(e=>e.status==='falta').length, just = L.filter(e=>e.status==='justificada').length;
+  const repos = L.filter(e=>e.reposDe || e.reposicao).length;
+  const feitas = cons.filter(c=>c.status==='realizado').map(c=>c.data).sort();
+  const livre = i.restam - fut.length - semPresenca.length;
+  const prox = fut[0] || null;
+  const al = [];
+  if(!i.encerrado) {
+    if(i.concluido) al.push(['Acabou: oferecer renovação','r']);
+    if(i.vencido && i.restam) al.push([`Venceu com ${i.restam} ${i.restam===1?'sessão':'sessões'}`,'r']);
+    if(i.atrasado) al.push(['Pagamento atrasado','r']);
+    if(faltas >= 2) al.push([faltas+' faltas','r']);
+    if(livre < 0) al.push([(-livre)+' agendada'+(-livre>1?'s':'')+' além do pacote','r']);
+    if(i.ativo && i.restam>0 && i.restam<=PAC_RESTAM_AVISO) al.push([i.restam===1?'Última sessão':'Faltam '+i.restam,'a']);
+    if(i.ativo && i.dias!==null && i.dias<=PAC_DIAS_AVISO && i.restam) al.push(['Vence em '+i.dias+(i.dias===1?' dia':' dias')+' com '+i.restam+' a usar','a']);
+    if(i.ativo && i.restam>0 && !fut.length) al.push(['Sem próximo agendamento','a']);
+    if(semPresenca.length) al.push([semPresenca.length+(semPresenca.length===1?' sessão sem presença marcada':' sessões sem presença marcada'),'a']);
+    if(!i.atrasado && i.aberto>0.009 && veValorPacote()) al.push(['Pagamento em aberto','a']);
+    if(faltas===1) al.push(['1 falta','i']);
+  }
+  return {fut, semPresenca, faltas, just, repos, prox, ultima: feitas[feitas.length-1]||'', livre: Math.max(0,livre), excesso: Math.max(0,-livre), al,
+    grave: al.some(a=>a[1]==='r'), atencao: al.some(a=>a[1]==='r'||a[1]==='a'), sessoes: L};
+}
+const fmtProx = iso => maiuscula(new Date(iso).toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'}).replace('.',''))+' '+horaDe(iso);
+function barraPacote(i, m) {
+  if(!i.n) return '';
+  const pu = i.usadas/i.n*100, pa = m ? Math.min(100-pu, m.fut.length/i.n*100) : 0;
+  return `<div class="pk-barra" role="img" aria-label="${i.usadas} de ${i.n} sessões usadas${m?', '+m.fut.length+' agendadas':''}"><i style="width:${pu}%"></i>${pa?`<i class="pk-ag" style="width:${pa}%"></i>`:''}</div>`;
+}
+async function agendarSessoesPacote(id) {
+  const o = _pk.lista.find(x=>x.id===id); if(!o) return;
+  const i = infoPacote(o, _pk.fin), m = monitorPacote(o, i, (_pk.porPac||{})[o.id]);
+  const n = Math.max(1, m.livre || i.restam || 1);
+  closeSheet(true);
+  if(!_ag.profissionais.length) { const r = await api('listar_agenda',{de:new Date().toISOString(), ate:somaDias(new Date(),1).toISOString()}); if(r.ok) _ag.profissionais = r.profissionais||[]; }
+  await novoAtendimento(null, null, {paciente:o.paciente, servico:o.servico});
+  const body = document.getElementById('sheetBody'); if(!body) return;
+  body.insertAdjacentHTML('afterbegin', `<div class="aus-box pk-agbox" style="margin-top:0">Pacote de <b>${esc(o.servico)}</b>: ${n} ${n===1?'sessão':'sessões'} para agendar. Elas ficam ligadas ao pacote e descontam quando forem marcadas como realizadas.</div>`);
+  if(n > 1) {
+    const b = document.querySelector('#agRep button[data-v="7"]'); if(b) b.click();
+    const v = document.getElementById('agVezes'), r = document.getElementById('agFimVezes');
+    if(v) v.value = n; if(r) r.checked = true;
+    if(typeof previaRepeticao==='function') previaRepeticao();
+  }
 }
 
 function linhaPacoteHTML(o, fin, comNome) {
-  const i = infoPacote(o, fin);
+  const i = infoPacote(o, fin), m = monitorPacote(o, i, (_pk.porPac||{})[o.id]);
   const dinheiro = veValorPacote() && i.total ? `<span>${i.aberto>0.009 ? `<b style="color:${i.atrasado?'var(--rose)':'var(--amber)'}">${fmtMoeda(i.aberto)} em aberto</b>` : 'Pago'} · ${fmtMoeda(i.total)}</span>` : '';
-  return `<button class="pk-item" onclick="detalhePacote('${esc(o.id)}')">
+  const conta = i.encerrado||i.concluido ? `<b>${i.usadas} de ${i.n}</b> usadas`
+    : `<b>${i.usadas} de ${i.n}</b> usadas · ${m.fut.length} agendada${m.fut.length===1?'':'s'}${m.livre?` · <b style="color:var(--amber)">${m.livre} sem agendar</b>`:''}`;
+  return `<button class="pk-item${m.grave?' pk-grave':m.atencao?' pk-aten':''}" onclick="detalhePacote('${esc(o.id)}')">
     <div class="pk-top"><b>${comNome?esc(o.paciente||'')+' · ':''}${esc(o.servico)}</b><span class="chip ${i.sit[1]}">${esc(i.sit[0])}</span></div>
-    ${barraPacote(i)}
-    <div class="pk-sub"><span><b>${i.usadas} de ${i.n}</b> usadas${i.restam&&!i.encerrado?' · restam '+i.restam:''}</span>${i.val?`<span>validade ${esc(fmtDataBR(i.val))}</span>`:''}${dinheiro}</div>
+    ${barraPacote(i, m)}
+    <div class="pk-sub"><span>${conta}</span>${m.prox?`<span>próx. ${esc(fmtProx(m.prox.inicio))}</span>`:''}${m.faltas?`<span>${m.faltas} falta${m.faltas>1?'s':''}</span>`:''}${m.repos?`<span>${m.repos} reposiç${m.repos>1?'ões':'ão'}</span>`:''}${i.val?`<span>validade ${esc(fmtDataBR(i.val))}</span>`:''}${dinheiro}</div>
+    ${m.al.filter(a=>a[1]!=='i').length?`<div class="pk-als">${m.al.filter(a=>a[1]!=='i').map(a=>`<span class="pk-al pk-al-${a[1]}">${esc(a[0])}</span>`).join('')}</div>`:''}
   </button>`;
 }
 
@@ -7087,8 +7174,15 @@ async function salvarPacoteUI(pacId) {
   const r = await api('salvar_pacote',{dados:{paciente_id:pacId, servico, sessoes:n, valor:String(valor), data_venda:venda, validade:val,
     obs:document.getElementById('pkObs').value.trim()}, parcelas:pkParcelas()});
   if(!r.ok) { btn.disabled = false; btn.textContent = 'Registrar pacote'; return erro(r.erro||'Não foi possível registrar'); }
-  closeSheet(true);
   showToast('Pacote registrado','ok');
+  const p = (_todosPacientes||[]).find(x=>String(x.id)===String(pacId)) || {};
+  _pk.lista.push({id:r.id, paciente_id:pacId, paciente:p.nome||'', servico, sessoes:n, valor:String(valor), data_venda:venda, validade:val, status:'ativo', consumo:[]});
+  document.getElementById('sheetTitle').textContent = 'Pacote registrado';
+  document.getElementById('sheetBody').innerHTML = `<div class="pk-ok">✓</div>
+    <div class="pt-nota" style="text-align:center;margin-top:6px"><b>${esc(servico)}</b> · ${n} sessões para ${esc(p.nome||'o paciente')}</div>
+    <div class="pt-nota" style="text-align:center">Já deixe as sessões marcadas: elas ficam ligadas ao pacote e aparecem no painel de Pacotes.</div>
+    <button class="savebtn" onclick="agendarSessoesPacote('${esc(r.id)}')">Agendar as ${n} sessões agora</button>
+    <button class="backbtn" style="width:100%;margin-top:8px" onclick="closeSheet(true)">Agendar depois</button>`;
   depoisDeMexerEmPacote(pacId);
 }
 function depoisDeMexerEmPacote(pacId) {
@@ -7099,7 +7193,7 @@ function depoisDeMexerEmPacote(pacId) {
 // ── Detalhe ──
 function detalhePacote(id) {
   const o = _pk.lista.find(x=>x.id===id); if(!o) return;
-  const i = infoPacote(o, _pk.fin);
+  const i = infoPacote(o, _pk.fin), m = monitorPacote(o, i, (_pk.porPac||{})[o.id]);
   const cons = Array.isArray(o.consumo) ? o.consumo : [];
   const ST = {realizado:'realizada', falta:'falta (descontou)', justificada:'ausência justificada (descontou)'};
   document.getElementById('sheetTitle').textContent = o.servico;
@@ -7114,9 +7208,22 @@ function detalhePacote(id) {
         ${i.parc.length?`<div style="font-weight:400;font-size:12.5px;color:var(--ink3);margin-top:4px">${i.parc.sort((a,b)=>String(a.data).localeCompare(String(b.data))).map(r=>`${fmtMoeda(numDe(r.valor))} · ${ehPago(r)?'pago'+(r.data_pagamento?' em '+fmtDataBR(String(r.data_pagamento).slice(0,10)):''):'vence '+fmtDataBR(String(r.data).slice(0,10))}`).join('<br>')}</div>`:''}</b></div>` : ''}
       ${o.obs?`<div class="agx-det-l"><span>Observação</span><b style="font-weight:500">${esc(o.obs)}</b></div>`:''}
     </div>
-    <div class="fl" style="margin-top:16px">Sessões usadas</div>
-    ${cons.length ? cons.map((c,k)=>`<div class="vg-l"><span>${k+1}. ${esc(maiuscula(new Date(c.data).toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',year:'2-digit'})))} · ${horaDe(c.data)}</span><b>${esc(ST[c.status]||c.status||'')}${c.profissional?' · '+esc(c.profissional):''}</b></div>`).join('')
-      : '<div class="pt-nota">Nenhuma ainda. Cada sessão marcada como <b>Realizado</b> na agenda desconta daqui sozinha.</div>'}
+    ${m.al.length?`<div class="pk-als" style="margin-top:12px">${m.al.map(a=>`<span class="pk-al pk-al-${a[1]}">${esc(a[0])}</span>`).join('')}</div>`:''}
+    <div class="pk-nums">
+      <div><b>${i.usadas}</b><span>usadas</span></div><div><b>${m.fut.length}</b><span>agendadas</span></div>
+      <div><b${m.livre?' style="color:var(--amber)"':''}>${m.livre}</b><span>sem agendar</span></div>
+      <div><b${m.faltas?' style="color:var(--rose)"':''}>${m.faltas}</b><span>faltas</span></div><div><b>${m.repos}</b><span>reposições</span></div>
+    </div>
+    <div class="fl" style="margin-top:16px">Sessões do pacote</div>
+    ${(()=>{ const consIds = new Set(cons.map(c=>c.evento_id)); const evIds = new Set(m.sessoes.map(e=>e.id));
+      const linhas = m.sessoes.map(e=>{ const c = cons.find(x=>x.evento_id===e.id); const passou = new Date(e.inicio) < new Date();
+        const st = c ? (ST[c.status]||c.status) : e.status==='falta' ? 'faltou (não descontou)' : e.status==='justificada' ? 'justificada (não descontou)' : passou ? 'sem presença marcada' : e.aviso ? 'avisou que não vem' : 'agendada';
+        const cls = c ? 'ok' : (e.status==='falta'||(!e.status&&passou)) ? 'al' : passou ? '' : 'fut';
+        return {d:e.inicio, h:`<div class="pk-ses pk-ses-${cls}"><span>${esc(fmtProx(e.inicio))}${e.reposDe||e.reposicao?' · reposição':''}</span><b>${esc(st)}${e.profissional?' · '+esc(primeiroNome(e.profissional)||e.profissional):''}</b></div>`}; });
+      cons.filter(c=>!evIds.has(c.evento_id)).forEach(c=>linhas.push({d:c.data, h:`<div class="pk-ses pk-ses-ok"><span>${esc(fmtProx(c.data))}</span><b>${esc(ST[c.status]||c.status||'')}${c.profissional?' · '+esc(primeiroNome(c.profissional)||c.profissional):''}</b></div>`}));
+      linhas.sort((a,b)=>String(a.d).localeCompare(String(b.d)));
+      return linhas.length ? linhas.map(x=>x.h).join('') : '<div class="pt-nota">Nenhuma sessão ainda. As sessões agendadas para este paciente entram aqui sozinhas.</div>'; })()}
+    ${podeVenderPacote() && !i.encerrado && !i.concluido && m.livre ? `<button class="addbtn" style="margin-top:12px;width:100%" onclick="agendarSessoesPacote('${esc(o.id)}')">Agendar ${m.livre===1?'a sessão que falta':'as '+m.livre+' sessões que faltam'}</button>` : ''}
     ${veValorPacote() && i.aberto>0.009 ? `<div class="pt-nota">Para dar baixa no pagamento, use Financeiro › Serviços (linha "Pacote · ${esc(o.servico)}").</div>` : ''}
     ${podeVenderPacote() ? `<div class="agx-acoes" style="margin-top:14px">
       ${i.renovar||i.concluido||i.vencido ? `<button class="addbtn" onclick="closeSheet(true);venderPacote('${esc(o.paciente_id)}')">Renovar pacote</button>` : ''}
@@ -7152,26 +7259,40 @@ async function loadPacotes() {
   const [r, cfg] = await Promise.all([carregarDadosPacotes(), api('obter_config',{}), carregarTodosPacientes()]);
   if(!r.ok) { el.innerHTML = `<div class="card" style="color:var(--rose)">Não foi possível carregar: ${esc(r.erro||'')}</div>`; return; }
   _pk.cfg = cfg.ok ? cfg.dados||{} : {};
+  // Agenda desde a venda mais antiga ainda em uso até 90 dias à frente
+  const vivos = _pk.lista.filter(o=>o.status!=='encerrado');
+  const ini = vivos.reduce((m,o)=>{ const d = String(o.data_venda||'').slice(0,10); return d && d < m ? d : m; }, diaISO(somaDias(new Date(),-30)));
+  const ini2 = ini < diaISO(somaDias(new Date(),-365)) ? diaISO(somaDias(new Date(),-365)) : ini;
+  el.innerHTML = loadingHTML('Conferindo a agenda dos pacotes…');
+  const evs = vivos.length ? await agendaDoPeriodo([ini2, diaISO(somaDias(new Date(),90))]) : [];
+  const comPac = new Set(vivos.map(o=>String(o.paciente_id)));
+  _pk.porPac = sessoesDosPacotes(_pk.lista, evs.filter(e=>comPac.has(String(e.paciente_id))));
   desenharPacotes();
 }
 function desenharPacotes() {
   const el = document.getElementById('pkBody'); if(!el) return;
-  const L = _pk.lista.map(o=>({o, i:infoPacote(o, _pk.fin)}));
+  const L = _pk.lista.map(o=>{ const i = infoPacote(o, _pk.fin); return {o, i, m: monitorPacote(o, i, (_pk.porPac||{})[o.id])}; });
   const ativos = L.filter(x=>x.i.ativo);
-  const F = {ativos:['Ativos', x=>x.i.ativo], renovar:['Para renovar', x=>x.i.renovar||x.i.concluido&&!x.o.renovado], vencendo:['Vencendo', x=>x.i.vencendo||x.i.vencido],
+  // Renovar: acabou ou está acabando e o paciente não tem outro pacote ativo
+  const temOutro = x => L.some(y=>y!==x && y.i.ativo && String(y.o.paciente_id)===String(x.o.paciente_id) && String(y.o.data_venda)>=String(x.o.data_venda));
+  if(!_pk.filtro || _pk.filtro==='ativos' && !_pk.escolheu) _pk.filtro = L.some(x=>x.m.atencao && !x.i.encerrado) ? 'atencao' : 'ativos';
+  const F = {atencao:['Precisam de atenção', x=>x.m.atencao && !x.i.encerrado && !(x.i.concluido && temOutro(x))], ativos:['Ativos', x=>x.i.ativo],
+    semag:['Sem agendar', x=>x.i.ativo && x.m.livre>0], renovar:['Para renovar', x=>(x.i.renovar||x.i.concluido) && !x.i.encerrado && !temOutro(x)], vencendo:['Vencendo', x=>x.i.vencendo||x.i.vencido],
     aberto:['Pagamento em aberto', x=>x.i.aberto>0.009 && !x.i.encerrado], fim:['Concluídos e encerrados', x=>x.i.concluido||x.i.encerrado]};
   if(!veValorPacote()) delete F.aberto;
-  const lista = L.filter(F[_pk.filtro] ? F[_pk.filtro][1] : F.ativos[1]).sort((a,b)=>(a.i.restam-b.i.restam) || String(a.o.paciente).localeCompare(String(b.o.paciente),'pt-BR'));
+  const peso = x => x.m.grave ? 0 : x.m.atencao ? 1 : 2;
+  const lista = L.filter(F[_pk.filtro] ? F[_pk.filtro][1] : F.ativos[1]).sort((a,b)=>(peso(a)-peso(b)) || (a.i.restam-b.i.restam) || String(a.o.paciente).localeCompare(String(b.o.paciente),'pt-BR'));
   const aRecebeR = L.filter(x=>!x.i.encerrado).reduce((s,x)=>s+x.i.aberto,0);
   const cfg = _pk.cfg, regra = k => String(cfg[k]||'')==='sim';
   el.innerHTML = `
     <div class="pk-resumo">
       <div><b>${ativos.length}</b><span>pacotes ativos</span></div>
       <div><b>${ativos.reduce((s,x)=>s+x.i.restam,0)}</b><span>sessões a usar</span></div>
-      <div><b>${L.filter(x=>x.i.renovar).length}</b><span>perto de acabar</span></div>
+      <div><b${ativos.some(x=>x.m.livre)?' style="color:var(--amber)"':''}>${ativos.reduce((s,x)=>s+x.m.livre,0)}</b><span>sem agendar</span></div>
+      <div><b${L.some(x=>x.m.grave&&!x.i.encerrado)?' style="color:var(--rose)"':''}>${L.filter(F.atencao[1]).length}</b><span>precisam de atenção</span></div>
       ${veValorPacote()?`<div><b>${fmtMoeda(aRecebeR)}</b><span>a receber</span></div>`:''}
     </div>
-    <div class="agx-chips" style="margin:14px 0">${Object.entries(F).map(([k,[t,f]])=>`<button class="agx-chip${_pk.filtro===k?' on':''}" onclick="_pk.filtro='${k}';desenharPacotes()">${t} <small>${L.filter(f).length}</small></button>`).join('')}</div>
+    <div class="agx-chips" style="margin:14px 0">${Object.entries(F).map(([k,[t,f]])=>`<button class="agx-chip${_pk.filtro===k?' on':''}" onclick="_pk.filtro='${k}';_pk.escolheu=true;desenharPacotes()">${t} <small>${L.filter(f).length}</small></button>`).join('')}</div>
     ${podeVenderPacote()?`<button class="addbtn" style="margin-bottom:12px" onclick="escolherPacientePacote()">+ Registrar pacote vendido</button>`:''}
     <div class="card" style="padding:6px 14px">${lista.length ? lista.map(x=>linhaPacoteHTML(x.o, _pk.fin, true)).join('') : '<div class="pt-nota">Nada aqui.</div>'}</div>
     <div class="card" style="margin-top:14px">
@@ -10858,6 +10979,7 @@ async function carregarVisaoGeral(p) {
   const todasEvo = evo.ok ? evo.dados||[] : [];
   _pk.lista = pks && pks.ok ? pks.dados||[] : [];
   _pk.fin = ser && ser.ok ? normalizarFin(ser.dados).filter(x=>x.pacote_id) : [];
+  _pk.porPac = sessoesDosPacotes(_pk.lista, (hist.ok ? hist.dados||[] : []).map(e=>({...e, paciente_id:e.paciente_id||p.id})));
   if(!fin && veValorPacote() && _pk.lista.length) { const f = await api('listar',{tabela:'financeiro_servicos'}); _pk.fin = f.ok ? normalizarFin(f.dados).filter(x=>x.pacote_id) : []; }
   if(podeVenderPacote()) await carregarCatalogo();
   if(String(_pacienteAberto)!==String(p.id) || !document.getElementById('vgPac')) return;
