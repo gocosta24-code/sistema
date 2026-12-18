@@ -837,6 +837,36 @@ tr.pc-atencao td:first-child{box-shadow:inset 3px 0 0 var(--amber);}
 .pk-ses b{font-weight:500;text-align:right;}
 .pk-ses-ok{border-left-color:var(--teal);} .pk-ses-al{border-left-color:var(--rose);} .pk-ses-al b{color:var(--rose);} .pk-ses-fut{border-left-color:#bfe0d8;}
 .pk-ok{width:54px;height:54px;border-radius:50%;background:var(--teal);color:#fff;font-size:28px;display:flex;align-items:center;justify-content:center;margin:6px auto 0;}
+.gp-repos{display:flex;flex-wrap:wrap;gap:8px;}
+.gp-repos label{display:flex;flex-direction:column;align-items:center;font-size:11.5px;color:var(--ink3);gap:3px;}
+.gp-acoes{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 10px;}
+.gp-wrap{overflow-x:auto;}
+.gp-t{border-collapse:separate;border-spacing:3px;width:100%;}
+.gp-t th{font-size:11.5px;color:var(--ink3);font-weight:600;}
+.gp-t tbody th{text-align:right;padding-right:4px;white-space:nowrap;}
+.gp-c{width:100%;min-width:34px;height:28px;border-radius:7px;border:1px solid var(--bor);background:var(--sur);color:#fff;font-weight:700;cursor:pointer;}
+.gp-c.on{background:var(--teal);border-color:var(--teal);}
+#paCard .pa-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 8px;}
+.pa-sem{text-align:center;display:flex;flex-direction:column;align-items:center;line-height:1.2;}
+.pa-sem small{font-size:11.5px;color:var(--ink3);}
+.pa-flex{font-size:13px;background:var(--sur2);border-radius:10px;padding:8px 10px;margin-bottom:8px;}
+.pa-wrap{overflow-x:auto;margin:0 -4px;}
+.pa-t{border-collapse:separate;border-spacing:3px;width:100%;table-layout:fixed;}
+.pa-t th{font-size:11px;font-weight:600;color:var(--ink3);text-transform:capitalize;}
+.pa-t thead th small{display:block;font-size:13px;color:var(--ink);font-weight:700;}
+.pa-t thead th.hoje small{color:var(--teal);}
+.pa-t tbody th{width:40px;text-align:right;padding-right:3px;font-weight:500;font-size:11px;}
+.pa-t td{padding:0;vertical-align:top;}
+.pa-c{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-height:32px;border:0;border-radius:8px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;margin-bottom:2px;}
+.pa-c small{font-size:9.5px;font-weight:500;opacity:.85;}
+.pa-livre{background:#dcefe9;color:#0f5c4b;} .pa-ultima{background:#f7ecd5;color:#7a5410;}
+.pa-cheia{background:var(--sur2);color:var(--ink3);font-weight:500;font-size:11px;} .pa-passou{background:transparent;color:var(--bor);}
+.pa-minha{background:var(--teal);color:#fff;}
+.pa-leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--ink3);margin-top:8px;}
+.pa-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px;}
+.pa-minhas{margin-top:12px;}
+.pa-mi{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--bor);padding:8px 0;font:inherit;color:inherit;cursor:pointer;}
+.pa-mi span{display:block;font-size:12.5px;color:var(--ink3);}
 .pk-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;}
 .pk-resumo div{background:var(--card,#fff);border:1px solid var(--bor);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;}
 .pk-resumo b{font-size:22px;}
@@ -1716,6 +1746,7 @@ function demoApi(action, body) {
       return {ok:true, dados:(DEMO_DB.agenda||[]).filter(e=>String(e.paciente_id)===String(body.paciente_id)).sort((a,b)=>a.inicio.localeCompare(b.inicio))
         .map(e=>({...e, profissional:(profs.find(p=>p.email===e.agenda_email)||{}).nome||'', sala:(String(e.obs||'').match(/^Sala:\s*(.+)$/m)||[])[1]||''}))};
     }
+    case 'pilates_semana': case 'pilates_agendar': case 'pilates_desmarcar': return demoPilatesAluno(action, body);
     case 'minha_agenda': {
       if(!DEMO_DB.agenda) demoAgenda('listar_agenda',{de:new Date().toISOString(), ate:new Date().toISOString()});
       const profs=DEMO_DB.profissionais||[];
@@ -2024,6 +2055,57 @@ function demoOcultarReservado(rows) {
 
 // Agenda do modo demonstração: mesma regra de quem vê o quê do Code.gs
 // (agendasVisiveis), com eventos em memória em vez do Google Agenda
+// Área do aluno de Pilates no modo demonstração (mesmas regras do Code.gs)
+function demoPilatesAluno(action, body) {
+  if(!DEMO_DB.agenda) demoAgenda('listar_agenda',{de:new Date().toISOString(), ate:new Date().toISOString()});
+  const pid = _demoPacienteId || 'p1', pac = (DEMO_DB.pacientes||[]).find(p=>p.id===pid) || {};
+  const cfg = DEMO_DB.config = DEMO_DB.config || {};
+  const profsP = [...new Set((DEMO_DB.agenda||[]).filter(e=>ehPilates(e.servico)).map(e=>e.agenda_email))];
+  let grade = []; try { grade = JSON.parse(cfg.grade_pilates||'[]'); } catch(e) {}
+  if(!grade.length) profsP.slice(0,2).forEach((em,k)=>[1,2,3,4,5].forEach(dw=>(k?['17:00','18:00','19:00']:['07:00','08:00','09:00','10:00']).forEach(h=>grade.push({email:em, dow:dw, hora:h, dur:50}))));
+  const flex = pac.pilates_flex===undefined ? 2 : (parseInt(pac.pilates_flex,10)||0), antec = +(cfg.pilates_antecedencia_horas||2), canc = +(cfg.pilates_cancelar_horas||6);
+  const aulas = seg => { const out = [];
+    for(let k=0;k<7;k++) { const d = somaDias(seg,k);
+      grade.filter(g=>+g.dow===d.getDay()).forEach(g=>{ const [hh,mm] = g.hora.split(':'); const ini = new Date(d); ini.setHours(+hh,+mm||0,0,0); const fim = new Date(+ini+(g.dur||50)*6e4);
+        const turma = DEMO_DB.agenda.filter(e=>e.agenda_email===g.email && ehPilates(e.servico) && !ehAusencia(e.status) && new Date(e.inicio)<fim && new Date(e.fim)>ini);
+        const vagas = vagasDe(g.email), minha = turma.find(e=>e.paciente_id===pid);
+        out.push({email:g.email, prof:String(((DEMO_DB.profissionais||[]).find(p=>p.email===g.email)||{}).nome||'').split(' ').slice(-1)[0], inicio:ini.toISOString(), fim:fim.toISOString(),
+          vagas, ocupadas:Math.min(vagas,turma.length), livres:Math.max(0,vagas-turma.length), bloqueado:false, passou:ini<new Date(), minha:minha?{id:minha.id, flex:minha.origem==='aluno_flex', aviso:!!minha.aviso, repos:/\[rp:/.test(minha.obs||''), repos_aluno:minha.origem==='aluno_repos'}:null}); }); }
+    return out.sort((a,b)=>a.inicio.localeCompare(b.inicio)); };
+  const usadasDe = seg => DEMO_DB.agenda.filter(e=>e.paciente_id===pid && ehPilates(e.servico) && !ehAusencia(e.status) && new Date(e.inicio)>=seg && new Date(e.inicio)<somaDias(seg,7)).length;
+  const desmH = +(cfg.pilates_desmarcar_horas||12), prazo = +(cfg.pilates_repos_prazo_dias||30);
+  let mapa = {}; try { mapa = JSON.parse(cfg.pilates_repos_mapa||'{}'); } catch(e) {}
+  const vezes = parseInt(pac.pilates_vezes,10) || flex || 2, limite = mapa[vezes]!==undefined ? +mapa[vezes] : vezes;
+  const repos = () => { const usos = {}; DEMO_DB.agenda.forEach(e=>{ if(e.paciente_id!==pid || ehAusencia(e.status)) return; const m = String(e.obs||'').match(/\[rp:([^\]]+)\]/); if(m) usos[m[1]] = e.inicio; });
+    const mes = diaISO(new Date()).slice(0,7);
+    const cr = DEMO_DB.agenda.filter(e=>e.paciente_id===pid && e.credito_repos).map(e=>{ const val = new Date(+new Date(e.inicio)+prazo*864e5);
+      return {id:e.id, email:e.agenda_email, data:e.inicio, mes:diaISO(new Date(e.inicio)).slice(0,7), validade:val.toISOString(), usado:usos[e.id]||'', vencido:!usos[e.id] && val<new Date()}; });
+    return {vezes, limite, desmarcar_h:desmH, prazo_dias:prazo, usadas_mes:cr.filter(c=>c.mes===mes).length, creditos:cr.sort((a,b)=>a.data.localeCompare(b.data))}; };
+  if(action==='pilates_semana') { const seg = inicioDaSemana(body.de ? new Date(body.de+'T12:00:00') : new Date());
+    return {ok:true, dados:{semana:diaISO(seg), aulas:aulas(seg), flex, usadas:usadasDe(seg), antecedencia_h:antec, cancelar_h:canc, tem_grade:true, repos: flex ? null : repos()}}; }
+  if(action==='pilates_agendar') { const ini = new Date(body.inicio), seg = inicioDaSemana(ini);
+    const a = aulas(seg).find(x=>x.email===body.email && x.inicio===ini.toISOString());
+    if(!a) return {ok:false, erro:'Essa aula não está na grade.'};
+    if(a.livres<=0) return {ok:false, lotado:true, erro:'Essa turma acabou de lotar. Escolha outro horário.'};
+    let cred = null;
+    if(!flex) { const R = repos(), L = R.creditos.filter(c=>!c.usado && !c.vencido); cred = L.find(c=>c.id===body.repos_de) || L[0];
+      if(!cred) return {ok:false, erro:'Você não tem reposição disponível.'};
+      if(ini > new Date(cred.validade)) return {ok:false, erro:'Essa reposição vale até '+new Date(cred.validade).toLocaleDateString('pt-BR')+'.'}; }
+    else if(usadasDe(seg)>=flex) return {ok:false, erro:`Você já agendou ${flex} de ${flex} aulas desta semana.`};
+    if(ini - new Date() < antec*36e5) return {ok:false, erro:`Dá para agendar até ${antec} horas antes da aula.`};
+    DEMO_DB.agenda.push({id:'ev'+Date.now(), agenda_email:body.email, inicio:a.inicio, fim:a.fim, titulo:(pac.nome||'Aluno').split(' ')[0]+' '+((pac.nome||'').split(' ').pop()||'').charAt(0)+'. · Pilates', paciente_id:pid, servico:'Pilates', status:'confirmado', origem:cred?'aluno_repos':'aluno_flex', obs:cred?`Sala: Pilates\nReposição: sessão de ${new Date(cred.data).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} [rp:${cred.id}]`:'Sala: Pilates', do_sistema:true});
+    return {ok:true}; }
+  if(action==='pilates_desmarcar') { const e = DEMO_DB.agenda.find(x=>x.id===body.evento_id && x.paciente_id===pid);
+    if(!e) return {ok:false, erro:'Aula não encontrada'};
+    if(e.origem==='aluno_flex') {
+      if(new Date(e.inicio)-new Date() < canc*36e5) return {ok:false, erro:`Faltam menos de ${canc} horas para a aula. Para desmarcar agora, fale com a recepção.`};
+      DEMO_DB.agenda = DEMO_DB.agenda.filter(x=>x!==e); return {ok:true}; }
+    if(new Date(e.inicio)-new Date() < desmH*36e5) return {ok:false, tarde:true, erro:`Faltam menos de ${desmH} horas para a aula: desmarcando agora, conta como falta. Se não puder vir, avise a recepção.`};
+    if(/\[rp:/.test(e.obs||'')) { DEMO_DB.agenda = DEMO_DB.agenda.filter(x=>x!==e); return {ok:true, devolvido:true}; }
+    const R = repos(), mesA = diaISO(new Date(e.inicio)).slice(0,7), tem = R.creditos.filter(c=>c.mes===mesA).length < R.limite;
+    e.status = 'justificada'; e.aviso = new Date().toISOString(); if(tem) e.credito_repos = true;
+    return {ok:true, credito: tem ? e.id : ''}; }
+}
 function demoAgenda(action, body) {
   const equipe = (DEMO_DB.profissionais||[]).filter(p=>p.status!=='Inativo' && !/recep|comercial|administra/i.test(String(p.funcao||'')));
   if(!DEMO_DB.agenda) {
@@ -2059,7 +2141,7 @@ function demoAgenda(action, body) {
       DEMO_DB.agenda.push(e); } });
     equipe.forEach(p=>{ if(!['clinicaoliveira20@gmail.com','recepcao@casaoliveira.com'].includes(p.email)) p.agenda_id = 'demo-'+p.id; });
   }
-  const eu = (currentUser.email||'').toLowerCase();
+  const eu = ((currentUser||{}).email||'').toLowerCase();
   const linhasDe = p => String(p.linhas||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);
   const minhas = linhasDe(equipe.find(p=>p.email===eu)||{});
   const todas = currentRole==='admin' || ehRecepcao();
@@ -3431,6 +3513,134 @@ async function enviarAgendaAoPaciente(pacId) {
 let _pacAgenda = [];
 const fmtSessao = e => maiuscula(new Date(e.inicio).toLocaleDateString('pt-BR',{weekday:'long', day:'numeric', month:'long'}))+' às '+horaDe(e.inicio);
 
+// ── Área do aluno: aulas de Pilates da semana ──
+let _pa = {de:'', dados:null, reposDe:''};
+function pilatesAlunoHTML() {
+  return `<div class="pt-card" id="paCard"><div class="pt-t">Aulas de Pilates</div><div id="paBody">${loadingHTML()}</div></div>`;
+}
+async function carregarPilatesAluno(de) {
+  const body = document.getElementById('paBody'); if(!body) return;
+  if(de) _pa.de = de;
+  body.style.opacity = .5;
+  const r = await api('pilates_semana', _pa.de ? {de:_pa.de} : {});
+  body.style.opacity = 1;
+  if(!r.ok) { body.innerHTML = `<div class="pt-nota">${esc(r.erro||'Não foi possível carregar as aulas.')}</div>`; return; }
+  _pa.dados = r.dados; _pa.de = r.dados.semana;
+  desenharPilatesAluno();
+}
+function desenharPilatesAluno() {
+  const body = document.getElementById('paBody'), D = _pa.dados; if(!body || !D) return;
+  if(!D.tem_grade) { document.getElementById('paCard').style.display = 'none'; return; }
+  const seg = new Date(D.semana+'T12:00:00');
+  const dias = [0,1,2,3,4].map(i=>somaDias(seg,i));
+  if(D.aulas.some(a=>new Date(a.inicio).getDay()===6)) dias.push(somaDias(seg,5));
+  const hojeI = diaISO(new Date());
+  const horas = [...new Set(D.aulas.map(a=>horaDe(a.inicio)))].sort();
+  const minhas = D.aulas.filter(a=>a.minha);
+  const fmtD = d => d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+  const semAtual = diaISO(inicioDaSemana(new Date()))===D.semana;
+  const cel = (d, h) => {
+    const as = D.aulas.filter(a=>diaISO(new Date(a.inicio))===diaISO(d) && horaDe(a.inicio)===h);
+    if(!as.length) return '<td></td>';
+    return `<td>${as.map(a=>{ const i = D.aulas.indexOf(a);
+      const foraPrazo = _pa.reposDe && (()=>{ const c = reposLivres(D).find(x=>x.id===_pa.reposDe); return c && new Date(a.inicio) > new Date(c.validade); })();
+      const cls = a.minha ? 'pa-minha' : a.passou || foraPrazo ? 'pa-passou' : a.bloqueado||!a.livres ? 'pa-cheia' : a.livres===1 ? 'pa-ultima' : 'pa-livre';
+      const txt = a.minha ? '✓' : a.passou ? '–' : a.bloqueado ? '×' : a.livres ? a.livres : 'cheia';
+      return `<button class="pa-c ${cls}" onclick="aulaPilatesAluno(${i})" aria-label="${esc(d.toLocaleDateString('pt-BR',{weekday:'long'}))} ${h} com ${esc(a.prof)}: ${a.minha?'sua aula':a.livres?a.livres+' vagas':'sem vagas'}">${txt}${as.length>1?`<small>${esc(a.prof)}</small>`:''}</button>`; }).join('')}</td>`;
+  };
+  body.innerHTML = `
+    <div class="pa-nav">
+      <button class="agx-ic" onclick="carregarPilatesAluno('${diaISO(somaDias(seg,-7))}')" aria-label="Semana anterior">‹</button>
+      <div class="pa-sem"><b>${fmtD(dias[0])} a ${fmtD(dias[dias.length-1])}</b>${semAtual?'<small>esta semana</small>':`<button class="ff-link" onclick="carregarPilatesAluno('${diaISO(new Date())}')">voltar para hoje</button>`}</div>
+      <button class="agx-ic" onclick="carregarPilatesAluno('${diaISO(somaDias(seg,7))}')" aria-label="Próxima semana">›</button>
+    </div>
+    ${D.flex ? `<div class="pa-flex">Plano flexível: <b>${D.usadas} de ${D.flex}</b> ${D.flex===1?'aula':'aulas'} agendadas nesta semana. Toque num horário livre para agendar.</div>`
+             : reposResumoHTML(D)}
+    ${D.aulas.length ? `<div class="pa-wrap"><table class="pa-t"><thead><tr><th></th>${dias.map(d=>`<th class="${diaISO(d)===hojeI?'hoje':''}">${esc(d.toLocaleDateString('pt-BR',{weekday:'short'}).replace('.',''))}<small>${d.getDate()}</small></th>`).join('')}</tr></thead>
+      <tbody>${horas.map(h=>`<tr><th>${h}</th>${dias.map(d=>cel(d,h)).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="pa-leg"><span><i class="pa-livre"></i>vagas livres</span><span><i class="pa-ultima"></i>última vaga</span><span><i class="pa-cheia"></i>cheia</span><span><i class="pa-minha"></i>sua aula</span></div>`
+      : '<div class="pt-nota">Sem aulas nesta semana (feriado ou recesso).</div>'}
+    ${reposListaHTML(D)}
+    ${minhas.length ? `<div class="pa-minhas"><div class="pt-prog-t">Suas aulas nesta semana</div>${minhas.map(a=>`<button class="pa-mi" onclick="aulaPilatesAluno(${D.aulas.indexOf(a)})"><b>${esc(maiuscula(new Date(a.inicio).toLocaleDateString('pt-BR',{weekday:'long', day:'2-digit', month:'2-digit'})))} · ${horaDe(a.inicio)}</b><span>com ${esc(a.prof)}${a.minha.repos?' · reposição':''}${a.minha.aviso?' · você avisou que não vem':''}</span></button>`).join('')}</div>` : ''}`;
+}
+// Créditos de reposição ainda utilizáveis (horário fixo)
+const reposLivres = D => D && D.repos ? D.repos.creditos.filter(c=>!c.usado && !c.vencido) : [];
+const dCurta = iso => new Date(iso).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+function reposResumoHTML(D) {
+  const R = D.repos; if(!R) return '';
+  const livres = reposLivres(D);
+  return `<div class="pa-flex">${_pa.reposDe ? `<b>Escolha o horário da reposição</b> (vale até ${dCurta((livres.find(c=>c.id===_pa.reposDe)||livres[0]||{}).validade||new Date())}). Toque num horário com vaga. <button class="ff-link" onclick="_pa.reposDe='';desenharPilatesAluno()">cancelar</button>`
+    : `Horário fixo · <b>${livres.length} ${livres.length===1?'reposição disponível':'reposições disponíveis'}</b> · ${R.usadas_mes} de ${R.limite} no mês.<br><small>Para não contar falta, desmarque até ${R.desmarcar_h} h antes: a aula vira reposição para usar em até ${R.prazo_dias} dias.</small>`}</div>`;
+}
+function reposListaHTML(D) {
+  const livres = reposLivres(D); if(!livres.length || _pa.reposDe) return '';
+  return `<div class="pa-minhas"><div class="pt-prog-t">Reposições para agendar</div>${livres.map(c=>`<button class="pa-mi" onclick="_pa.reposDe='${esc(c.id)}';desenharPilatesAluno();document.getElementById('paCard').scrollIntoView({behavior:'smooth'})"><b>Aula de ${esc(dCurta(c.data))} desmarcada</b><span>agende até ${esc(dCurta(c.validade))} · escolher horário ›</span></button>`).join('')}</div>`;
+}
+function aulaPilatesAluno(i) {
+  const D = _pa.dados, a = D.aulas[i]; if(!a) return;
+  const quando = maiuscula(new Date(a.inicio).toLocaleDateString('pt-BR',{weekday:'long', day:'2-digit', month:'long'}))+' às '+horaDe(a.inicio);
+  const faltamH = (new Date(a.inicio) - new Date())/36e5;
+  const livres = reposLivres(D), cred = livres.find(c=>c.id===_pa.reposDe) || livres[0];
+  let corpo, bts = '';
+  if(a.minha) {
+    corpo = `Você está nesta aula com ${esc(a.prof)}${a.minha.repos?' (reposição)':''}.`;
+    if(a.minha.flex) {
+      if(faltamH >= D.cancelar_h) bts = `<button class="backbtn" style="color:var(--rose)" onclick="desmarcarPilatesAluno(${i})">Desmarcar aula</button>`;
+      else corpo += ` Para desmarcar com menos de ${D.cancelar_h} horas, fale com a recepção.`;
+    } else if(D.repos) {
+      const R = D.repos;
+      if(faltamH >= R.desmarcar_h) {
+        const sobra = R.limite - R.usadas_mes;
+        corpo += a.minha.repos ? ' Se desmarcar, a reposição volta para você usar em outro horário.'
+          : sobra > 0 ? ` Se não puder vir, desmarque: não conta falta e você ganha uma reposição para usar em até ${R.prazo_dias} dias.`
+          : ` Você já usou as ${R.limite} reposições deste mês: dá para desmarcar sem contar falta, mas sem reposição.`;
+        bts = `<button class="savebtn" style="margin:0" onclick="desmarcarPilatesAluno(${i},true)">Desmarcar e remarcar</button>
+          <button class="backbtn" style="color:var(--rose)" onclick="desmarcarPilatesAluno(${i})">Só desmarcar</button>`;
+      } else corpo += ` Faltam menos de ${R.desmarcar_h} horas: desmarcando agora, conta como falta. Se não puder vir, avise a recepção.`;
+    }
+  } else if(a.passou) corpo = 'Essa aula já aconteceu.';
+  else if(a.bloqueado || !a.livres) corpo = `Turma cheia com ${esc(a.prof)}. Veja outro horário na grade.`;
+  else if(D.flex) {
+    if(D.usadas >= D.flex) corpo = `${a.livres} ${a.livres===1?'vaga':'vagas'} com ${esc(a.prof)}, mas você já agendou ${D.usadas} de ${D.flex} ${D.flex===1?'aula':'aulas'} desta semana.`;
+    else if(faltamH < D.antecedencia_h) corpo = `Dá para agendar até ${D.antecedencia_h} horas antes da aula. Em cima da hora, fale com a recepção.`;
+    else { corpo = `${a.livres} ${a.livres===1?'vaga livre':'vagas livres'} com ${esc(a.prof)}. Depois de agendar, dá para desmarcar até ${D.cancelar_h} horas antes.`;
+      bts = `<button class="savebtn" style="margin:0" id="paBtn" onclick="agendarPilatesAluno(${i})">Agendar esta aula</button>`; }
+  } else if(cred) {
+    if(faltamH < D.antecedencia_h) corpo = `Dá para agendar a reposição até ${D.antecedencia_h} horas antes da aula.`;
+    else if(new Date(a.inicio) > new Date(cred.validade)) corpo = `Sua reposição vale até ${dCurta(cred.validade)}. Escolha uma aula até essa data.`;
+    else { corpo = `${a.livres} ${a.livres===1?'vaga livre':'vagas livres'} com ${esc(a.prof)}. Usar a reposição da aula de ${dCurta(cred.data)}?`;
+      bts = `<button class="savebtn" style="margin:0" id="paBtn" onclick="agendarPilatesAluno(${i},'${esc(cred.id)}')">Agendar reposição</button>`; }
+  } else corpo = `${a.livres} ${a.livres===1?'vaga livre':'vagas livres'} com ${esc(a.prof)}. Para agendar uma reposição, primeiro desmarque uma das suas aulas com antecedência.`;
+  popupPaciente(`<div class="pp-ico">${icone('agenda',26)}</div><div class="pp-t">${esc(quando)}</div><div class="pp-d">${corpo}</div>
+    <div class="pp-bts" style="flex-direction:column;align-items:stretch;gap:8px">${bts}</div><div class="errbox" id="paErr"></div>
+    <button class="ff-link pp-x" onclick="fecharPopupPaciente()">Fechar</button>`);
+}
+async function agendarPilatesAluno(i, reposDe) {
+  const a = _pa.dados.aulas[i], btn = document.getElementById('paBtn'), txt = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Agendando…';
+  const r = await api('pilates_agendar',{email:a.email, inicio:a.inicio, repos_de:reposDe||''});
+  if(!r.ok) { btn.disabled = false; btn.textContent = txt; const e = document.getElementById('paErr'); e.textContent = r.erro||'Não foi possível agendar'; e.style.display = 'block'; if(r.lotado) carregarPilatesAluno(); return; }
+  fecharPopupPaciente(); showToast(reposDe?'Reposição agendada':'Aula agendada','ok');
+  _pa.reposDe = '';
+  await carregarPilatesAluno();
+  const ag = await api('minha_agenda',{}); if(ag.ok) { _pacAgenda = ag.dados||[]; const c = document.getElementById('pacAgendaCard'); if(c) c.outerHTML = proximasSessoesHTML(); }
+}
+async function desmarcarPilatesAluno(i, remarcar) {
+  const a = _pa.dados.aulas[i];
+  if(!remarcar && !confirm('Desmarcar esta aula? A vaga volta para a turma.')) return;
+  const r = await api('pilates_desmarcar',{email:a.email, evento_id:a.minha.id});
+  if(!r.ok) { const e = document.getElementById('paErr'); e.textContent = r.erro||'Não foi possível desmarcar'; e.style.display = 'block'; return; }
+  fecharPopupPaciente();
+  const ganhou = r.credito || r.devolvido;
+  showToast(r.devolvido ? 'Reposição desmarcada: ela volta para você' : r.credito ? 'Aula desmarcada: você ganhou uma reposição' : a.minha.flex ? 'Aula desmarcada' : 'Aula desmarcada, sem reposição (limite do mês)','ok');
+  _pa.reposDe = remarcar && ganhou ? (r.credito || '') || 'x' : '';
+  await carregarPilatesAluno();
+  if(_pa.reposDe==='x') _pa.reposDe = (reposLivres(_pa.dados)[0]||{}).id || '';
+  if(remarcar && !ganhou) popupPaciente(`<div class="pp-t">Sem reposição este mês</div><div class="pp-d">A aula foi desmarcada sem contar falta, mas você já usou as reposições do mês. Para remarcar mesmo assim, fale com a recepção.</div><button class="ff-link pp-x" onclick="fecharPopupPaciente()">Fechar</button>`);
+  desenharPilatesAluno();
+  const ag = await api('minha_agenda',{}); if(ag.ok) { _pacAgenda = ag.dados||[]; const c = document.getElementById('pacAgendaCard'); if(c) c.outerHTML = proximasSessoesHTML(); }
+}
+
 function proximasSessoesHTML() {
   if(!_pacAgenda.length) return '';
   return `<div class="pt-card" id="pacAgendaCard">
@@ -3547,6 +3757,7 @@ async function abrirPortal() {
     api('minha_agenda',{}),
   ]);
   _pacAgenda = agPac && agPac.ok ? (agPac.dados||[]) : [];
+  _pa = {de:'', dados:null, reposDe:''};
   _pacFin = finan && finan.ok ? finan.dados : null;
   const _pacResul = resul && resul.ok ? resul.dados : null;
   _pacDocs = docs.ok ? (docs.dados||[]) : [];
@@ -3571,6 +3782,7 @@ async function abrirPortal() {
     <div class="pt-sub">${ehLead?'Assim que você virar cliente, seu acompanhamento aparece aqui':'Acompanhe seu atendimento na Casa Oliveira'}</div>
 
     ${!ehLead ? proximasSessoesHTML() : ''}
+    ${!ehLead && (String(d.linha||'').toLowerCase().includes('pilates') || _pacAgenda.some(e=>ehPilates(e.servico))) ? pilatesAlunoHTML() : ''}
 
     ${ehLead ? `<div class="pt-card">
       <div class="pt-t">Situação</div>
@@ -3684,6 +3896,7 @@ async function abrirPortal() {
     <button class="backbtn" style="width:100%;margin-top:6px" onclick="trocarSenhaPaciente()">Alterar minha senha</button>
     <div class="pt-rodape">Dúvidas sobre o tratamento? Fale com sua equipe pelo chat.</div>`;
   if(!ehLead) setTimeout(avisosAoAbrirPortal, 400);
+  if(document.getElementById('paCard')) carregarPilatesAluno();
 }
 
 function trocarSenhaPaciente() {
@@ -7355,10 +7568,118 @@ function pkFiltrarPac() { const q = normalizar(document.getElementById('pkBusca'
 // semana e horário. Sai sozinho da agenda das próximas 4 semanas: plano novo
 // entra, plano cancelado (sessões excluídas) sai. Reposição e aula avulsa não
 // entram; falta não tira a aluna da turma.
+// ── Grade de aulas de Pilates (o que os alunos veem na área deles) ──
+// Config > grade_pilates: [{email, dow 1-6, hora 'HH:MM', dur}]
+let _gp = null;
+async function abrirGradePilates() {
+  document.getElementById('sheetTitle').textContent = 'Grade de aulas de Pilates';
+  document.getElementById('sheetBody').innerHTML = loadingHTML();
+  openSheet();
+  const cfg = await api('obter_config',{});
+  const c = cfg.ok ? cfg.dados||{} : {};
+  let grade = []; try { grade = JSON.parse(c.grade_pilates||'[]')||[]; } catch(e) {}
+  const profs = (_mt && _mt.profs && _mt.profs.length) ? _mt.profs : (_ag.profissionais||[]).filter(p=>p.tem_agenda!==false);
+  let mapa = {}; try { mapa = JSON.parse(c.pilates_repos_mapa||'{}')||{}; } catch(e) {}
+  _gp = {grade, profs, email: (profs[0]||{}).email||'', antec: c.pilates_antecedencia_horas||'2', canc: c.pilates_cancelar_horas||'6',
+    desm: c.pilates_desmarcar_horas||'12', prazo: c.pilates_repos_prazo_dias||'30', mapa};
+  desenharGradePilates();
+}
+function gpDur(email) { const g = _gp.grade.find(x=>x.email===email); return g ? (+g.dur||50) : 50; }
+function desenharGradePilates() {
+  const {grade, profs, email} = _gp;
+  const dias = [1,2,3,4,5,6], nomes = ['','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  const horas = []; for(let h=6; h<=21; h++) horas.push(String(h).padStart(2,'0')+':00');
+  grade.filter(g=>g.email===email).forEach(g=>{ if(!horas.includes(g.hora)) horas.push(g.hora); }); horas.sort();
+  const tem = (dw,h) => grade.some(g=>g.email===email && +g.dow===dw && g.hora===h);
+  const total = grade.filter(g=>g.email===email).length;
+  document.getElementById('sheetBody').innerHTML = `
+    <div class="pt-nota" style="margin-top:0">Marque os horários de aula de cada instrutora. É isso que os alunos veem na área deles, com as vagas livres. Vagas por aula: as de cada instrutora em Salas e capacidade (padrão ${PILATES_VAGAS}).</div>
+    <div class="agx-profs" style="margin:10px 0">${profs.map(p=>`<button class="agx-pf${p.email===email?' on':''}" onclick="_gp.email='${esc(p.email)}';desenharGradePilates()"><i style="background:${agCor(p.email)}"></i>${esc(p.nome)} <small>${grade.filter(g=>g.email===p.email).length||''}</small></button>`).join('')}</div>
+    ${email?`<div class="gp-acoes">
+      <label class="fl" style="margin:0">Duração da aula</label>
+      <input class="fi sc-num" type="number" min="20" max="120" step="5" value="${gpDur(email)}" onchange="_gp.grade.forEach(g=>{if(g.email===_gp.email)g.dur=+this.value||50})"> <span class="sc-u">min</span>
+      <button class="ff-link" onclick="gpDoMapa()">Copiar das turmas atuais</button>
+      ${total?`<button class="ff-link" style="color:var(--rose)" onclick="_gp.grade=_gp.grade.filter(g=>g.email!==_gp.email);desenharGradePilates()">Limpar</button>`:''}
+    </div>
+    <div class="gp-wrap"><table class="gp-t"><thead><tr><th></th>${dias.map(d=>`<th>${nomes[d]}</th>`).join('')}</tr></thead>
+      <tbody>${horas.map(h=>`<tr><th>${h.replace(':00','h')}</th>${dias.map(d=>`<td><button class="gp-c${tem(d,h)?' on':''}" aria-pressed="${tem(d,h)}" aria-label="${nomes[d]} ${h}" onclick="gpAlternar(${d},'${h}')">${tem(d,h)?'✓':''}</button></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="pt-nota">${total} ${total===1?'aula':'aulas'} por semana com ${esc((profs.find(p=>p.email===email)||{}).nome||'')}. Horário quebrado (ex.: 07:30)? <button class="ff-link" onclick="gpOutroHorario()">Adicionar horário</button></div>`:''}
+    <div class="fl" style="margin-top:16px">Regras para o plano flexível</div>
+    <div class="sc-row"><span class="sc-nome">Agendar até</span><input class="fi sc-num" id="gpAntec" type="number" min="0" max="72" value="${esc(_gp.antec)}"><span class="sc-u">horas antes da aula</span></div>
+    <div class="sc-row"><span class="sc-nome">Desmarcar até</span><input class="fi sc-num" id="gpCanc" type="number" min="0" max="72" value="${esc(_gp.canc)}"><span class="sc-u">horas antes da aula</span></div>
+    <div class="fl" style="margin-top:16px">Horário fixo: desmarcar e repor</div>
+    <div class="sc-row"><span class="sc-nome">Desmarcar sem falta até</span><input class="fi sc-num" id="gpDesm" type="number" min="0" max="72" value="${esc(_gp.desm)}"><span class="sc-u">horas antes</span></div>
+    <div class="sc-row"><span class="sc-nome">Prazo para repor</span><input class="fi sc-num" id="gpPrazo" type="number" min="1" max="120" value="${esc(_gp.prazo)}"><span class="sc-u">dias depois da aula desmarcada</span></div>
+    <div class="pt-nota" style="margin:6px 0 4px">Reposições por mês (zera todo mês):</div>
+    <div class="gp-repos">${[1,2,3,4,5].map(n=>`<label><span>${n}x/sem</span><input class="fi sc-num" type="number" min="0" max="20" data-rp="${n}" value="${esc(_gp.mapa[n]!==undefined?_gp.mapa[n]:n)}"></label>`).join('')}</div>
+    <div class="pt-nota">O tipo de plano (fixo ou flexível) e quantas aulas por semana ficam na ficha do aluno. Desmarcando com menos antecedência, conta como falta.</div>
+    <div class="errbox" id="gpErr"></div>
+    <button class="savebtn" id="gpBtn" onclick="salvarGradePilates()">Salvar grade</button>`;
+}
+function gpAlternar(dow, h) {
+  const i = _gp.grade.findIndex(g=>g.email===_gp.email && +g.dow===dow && g.hora===h);
+  if(i>=0) _gp.grade.splice(i,1); else _gp.grade.push({email:_gp.email, dow, hora:h, dur:gpDur(_gp.email)});
+  desenharGradePilates();
+}
+function gpOutroHorario() {
+  const h = prompt('Horário (ex.: 07:30)'); if(!h) return;
+  const m = String(h).trim().match(/^(\d{1,2})[:h]?(\d{2})?$/); if(!m) return showToast('Use o formato 07:30','err');
+  const hh = String(Math.min(23,+m[1])).padStart(2,'0')+':'+(m[2]||'00');
+  const dow = +prompt('Dia da semana: 1 = segunda ... 6 = sábado', '1'); if(!(dow>=1&&dow<=6)) return;
+  if(!_gp.grade.some(g=>g.email===_gp.email && +g.dow===dow && g.hora===hh)) _gp.grade.push({email:_gp.email, dow, hora:hh, dur:gpDur(_gp.email)});
+  desenharGradePilates();
+}
+function gpDoMapa() {
+  if(!_mt) return showToast('Abra o Mapa de Pilates primeiro','err');
+  const pad = n => String(n).padStart(2,'0');
+  _mt.lista.filter(x=>x.email===_gp.email).forEach(x=>{ const h = pad(x.h)+':'+pad(x.m);
+    if(!_gp.grade.some(g=>g.email===x.email && +g.dow===x.dow && g.hora===h)) _gp.grade.push({email:x.email, dow:x.dow, hora:h, dur:gpDur(x.email)}); });
+  desenharGradePilates();
+}
+async function salvarGradePilates() {
+  const btn = document.getElementById('gpBtn'), er = document.getElementById('gpErr');
+  const grade = _gp.grade.map(g=>({email:g.email, dow:+g.dow, hora:g.hora, dur:+g.dur||50}));
+  btn.disabled = true; btn.textContent = 'Salvando…';
+  const mapa = {}; document.querySelectorAll('[data-rp]').forEach(inp=>{ mapa[inp.dataset.rp] = Math.max(0, Math.round(+inp.value||0)); });
+  const r = await api('salvar_config',{dados:{grade_pilates:JSON.stringify(grade), pilates_antecedencia_horas:String(+document.getElementById('gpAntec').value||0), pilates_cancelar_horas:String(+document.getElementById('gpCanc').value||0),
+    pilates_desmarcar_horas:String(+document.getElementById('gpDesm').value||0), pilates_repos_prazo_dias:String(+document.getElementById('gpPrazo').value||30), pilates_repos_mapa:JSON.stringify(mapa)}});
+  btn.disabled = false; btn.textContent = 'Salvar grade';
+  if(!r.ok) { er.textContent = r.erro||'Erro ao salvar'; er.style.display = 'block'; return; }
+  closeSheet(true); showToast('Grade de aulas salva','ok');
+}
+
+// Plano de Pilates do aluno (na ficha): horário fixo ou flexível com N aulas/semana
+function planoPilatesCardHTML(p) {
+  if(!linhasDoPaciente(p).includes('pilates') || !podeVenderPacote()) return '';
+  const flex = parseInt(p.pilates_flex,10)||0, vezes = parseInt(p.pilates_vezes,10) || flex || 0;
+  return `<div class="vg-card" style="margin:12px 0">
+    <div class="vg-k">Plano de Pilates na área do aluno</div>
+    <div class="agx-seg agx-seg-f" style="margin-top:6px">${[[0,'Horário fixo'],[1,'Flexível']].map(([v,t])=>`<button class="${(flex?1:0)===v?'on':''}" onclick="salvarPlanoPilates('${esc(p.id)}',${v},${vezes||1})">${t}</button>`).join('')}</div>
+    <div class="agx-chips" style="margin-top:8px">${[1,2,3,4,5].map(n=>`<button class="agx-chip${vezes===n?' on':''}" onclick="salvarPlanoPilates('${esc(p.id)}',${flex?1:0},${n})">${n}x por semana</button>`).join('')}</div>
+    <div class="pt-nota">${flex?`Agenda sozinho até ${vezes} ${vezes===1?'aula':'aulas'} por semana.`:`Horários fixos. Pode desmarcar com antecedência e repor${vezes?` (${vezes} reposiç${vezes===1?'ão':'ões'} por mês, conforme as regras da grade)`:''}.`}${vezes?'':' Escolha quantas aulas por semana.'}</div>
+  </div>`;
+}
+async function salvarPlanoPilates(pid, flex, vezes) {
+  const dados = {pilates_flex: flex ? String(vezes) : '', pilates_vezes: String(vezes)};
+  const r = await api('atualizar',{tabela:'pacientes', id:pid, dados});
+  if(!r.ok) return showToast(r.erro||'Erro','err');
+  const p = (_todosPacientes||[]).find(x=>String(x.id)===String(pid)); if(p) Object.assign(p, dados);
+  showToast(flex?`Plano flexível: ${vezes}x por semana`:`Horário fixo: ${vezes}x por semana`,'ok');
+  if(_vg && _vg.p && String(_vg.p.id)===String(pid)) { Object.assign(_vg.p, dados); desenharVisaoGeral(); }
+}
+async function salvarFlexPilates(pid, n) {
+  const r = await api('atualizar',{tabela:'pacientes', id:pid, dados:{pilates_flex: n?String(n):''}});
+  if(!r.ok) return showToast(r.erro||'Erro','err');
+  const p = (_todosPacientes||[]).find(x=>String(x.id)===String(pid)); if(p) p.pilates_flex = n?String(n):'';
+  showToast(n?`Plano flexível: ${n}x por semana`:'Plano de horário fixo','ok');
+  if(_vg && _vg.p && String(_vg.p.id)===String(pid)) { _vg.p.pilates_flex = n?String(n):''; desenharVisaoGeral(); }
+}
+
 let _mt = null, _mtFiltro = '';
 function renderMapaTurmas() {
   return `<div class="ph"><div class="ph-title">Mapa de Pilates</div>
-    <div class="ph-sub">As turmas fixas da semana, montadas a partir dos planos na agenda. Toque no nome para abrir o cadastro.</div></div>
+    <div class="ph-sub">As turmas fixas da semana, montadas a partir dos planos na agenda. Toque no nome para abrir o cadastro.</div>
+    ${currentRole!=='profissional'||ehRecepcao()||ehAdministracao() ? `<button class="addbtn" style="margin-top:10px" onclick="abrirGradePilates()">Grade de aulas para os alunos</button>` : ''}</div>
   <div id="mtBody">${loadingHTML()}</div>`;
 }
 async function loadMapaTurmas() {
@@ -11139,6 +11460,7 @@ function desenharVisaoGeral() {
     </div>
   </div>
   ${pacotesCardHTML(p, _pk.lista, _pk.fin)}
+  ${planoPilatesCardHTML(p)}
 
   ${avaliacoesCardHTML(_vg.avals)}
 

@@ -305,6 +305,9 @@ function handle(e) {
       case 'resumo_pilates':    return resp(resumoPilates(token));
       case 'salvar_capacidade_pilates': return resp(salvarCapacidadePilates(body, token));
       case 'minha_agenda':      return resp(minhaAgenda(token));
+      case 'pilates_semana':    return resp(pilatesSemana(body, token));
+      case 'pilates_agendar':   return resp(pilatesAgendar(body, token));
+      case 'pilates_desmarcar': return resp(pilatesDesmarcar(body, token));
       case 'responder_presenca':return resp(responderPresenca(body, token));
       case 'listar_agenda':     return resp(listarAgenda(body, token));
       case 'salvar_evento':     return resp(salvarEvento(body, token));
@@ -854,6 +857,187 @@ function minhaAgenda(token) {
   }).filter(function(e){ return e.status !== 'falta' && e.status !== 'justificada'; });
   return {ok:true, dados: dados};
 }
+// =============================================================
+// PILATES NA AREA DO ALUNO
+// Grade de aulas (Config > grade_pilates, montada no Mapa de Pilates):
+// [{email, dow 1-6, hora 'HH:MM', dur minutos}]. O aluno ve as aulas da
+// semana com as vagas livres (nunca o nome de quem esta na turma). Quem tem
+// plano flexivel (Pacientes > pilates_flex = aulas por semana) agenda e
+// desmarca sozinho, dentro do limite da semana.
+// =============================================================
+function gradePilates() {
+  try { const g = JSON.parse(String(lerConfig().grade_pilates || '[]')); return Array.isArray(g) ? g : []; } catch(e) { return []; }
+}
+function numCfg(k, padrao) { const v = Number(lerConfig()[k]); return isFinite(v) && v >= 0 && String(lerConfig()[k]||'') !== '' ? v : padrao; }
+function alunoPilates(info) {
+  if (!info || info.role !== 'paciente' || !info.refId) return null;
+  const achado = acharPacientePorId(info.refId);
+  if (!achado) return null;
+  const p = achado.obj;
+  return {id: String(p.id), nome: p.nome, flex: parseInt(p.pilates_flex, 10) || 0,
+    vezes: parseInt(p.pilates_vezes, 10) || 0, linhas: String(p.linha||'').toLowerCase()};
+}
+// ── Reposicoes do horario fixo ──
+// Desmarcar com antecedencia (pilates_desmarcar_horas, padrao 12) nao conta
+// falta (vira ausencia justificada) e gera um credito de reposicao, ate o
+// limite do mes do plano (pilates_repos_mapa: {"1":1,"2":2,...}; padrao =
+// aulas por semana). O credito vale pilates_repos_prazo_dias (padrao 30)
+// a partir da aula desmarcada. A reposicao e marcada na grade, como no
+// plano flexivel, e leva "Reposição: ... [rp:id]" na descricao.
+function regrasRepos() {
+  let mapa = {}; try { mapa = JSON.parse(String(lerConfig().pilates_repos_mapa || '{}')) || {}; } catch(e) {}
+  return {desmarcar_h: numCfg('pilates_desmarcar_horas', 12), prazo_dias: numCfg('pilates_repos_prazo_dias', 30), mapa: mapa};
+}
+function vezesDoAluno(a, sessoes) {
+  if (a.vezes) return a.vezes;
+  if (a.flex) return a.flex;
+  // Sem cadastro: conta as aulas fixas (nao reposicao) da semana que vem
+  const seg = inicioSemana(new Date(Date.now() + 7*86400000)), fim = new Date(seg.getTime() + 7*86400000);
+  return sessoes.filter(function(x){ const t = x.ev.getStartTime(); return t >= seg && t < fim && ehAulaPilates(x.ev) && !/\[rp:/.test(x.ev.getDescription()||'') && x.ev.getTag('origem') !== 'aluno_flex'; }).length || 1;
+}
+function reposDoAluno(a) {
+  const R = regrasRepos(), agora = new Date();
+  const de = new Date(agora.getTime() - (R.prazo_dias + 40)*86400000), ate = new Date(agora.getTime() + 60*86400000);
+  const sess = sessoesDoPaciente(a.id, de, ate).filter(function(x){ return ehAulaPilates(x.ev); });
+  const vezes = vezesDoAluno(a, sess);
+  const limite = R.mapa[String(vezes)] !== undefined && R.mapa[String(vezes)] !== '' ? Number(R.mapa[String(vezes)]) : vezes;
+  const usos = {};
+  sess.forEach(function(x){ if (ausente(x.ev)) return; const m = String(x.ev.getDescription()||'').match(/\[rp:([^\]]+)\]/); if (m) usos[m[1]] = x.ev.getStartTime().toISOString(); });
+  const tz = Session.getScriptTimeZone(), mesAtual = Utilities.formatDate(agora, tz, 'yyyy-MM');
+  const creditos = sess.filter(function(x){ return x.ev.getTag('credito_repos') === '1'; }).map(function(x){
+    const t = x.ev.getStartTime(), val = new Date(t.getTime() + R.prazo_dias*86400000);
+    return {id: x.ev.getId(), email: x.prof.email, data: t.toISOString(), mes: Utilities.formatDate(t, tz, 'yyyy-MM'),
+      validade: val.toISOString(), usado: usos[x.ev.getId()] || '', vencido: !usos[x.ev.getId()] && val < agora};
+  });
+  return {vezes: vezes, limite: limite, desmarcar_h: R.desmarcar_h, prazo_dias: R.prazo_dias,
+    usadas_mes: creditos.filter(function(c){ return c.mes === mesAtual; }).length,
+    creditos: creditos.sort(function(x,y){ return x.data < y.data ? -1 : 1; })};
+}
+function creditosDoMes(rp, quando) {
+  const mes = Utilities.formatDate(quando, Session.getScriptTimeZone(), 'yyyy-MM');
+  return rp.creditos.filter(function(c){ return c.mes === mes; }).length;
+}
+function inicioSemana(d) { const x = new Date(d); x.setHours(0,0,0,0); const dw = x.getDay(); x.setDate(x.getDate() - (dw === 0 ? 6 : dw - 1)); return x; }
+function ehAulaPilates(ev) { return /pilates/i.test(String(ev.getTag('servico')||'')) && ev.getTag('tipo') !== 'reuniao' && !ev.isAllDayEvent(); }
+function ausente(ev) { const st = ev.getTag('status'); return st === 'falta' || st === 'justificada'; }
+// Monta as aulas de uma semana: [{email, prof, inicio, fim, vagas, ocupadas, minha...}]
+function aulasDaSemana(seg, pid) {
+  const grade = gradePilates(); if (!grade.length) return [];
+  const fim = new Date(seg.getTime() + 7*86400000);
+  const equipe = equipeComAgenda(), out = [], agora = new Date();
+  const porEmail = {};
+  grade.forEach(function(g){ const em = String(g.email||'').toLowerCase(); (porEmail[em] = porEmail[em] || []).push(g); });
+  Object.keys(porEmail).forEach(function(em) {
+    const prof = equipe.filter(function(p){ return p.email === em; })[0]; if (!prof) return;
+    const cal = agendaDe(prof); if (!cal) return;
+    const evs = cal.getEvents(seg, fim).filter(function(ev){ return !ev.isAllDayEvent(); });
+    const vagas = capacidadeDaProf(em, 'Pilates');
+    for (let k = 0; k < 7; k++) {
+      const dia = new Date(seg.getTime() + k*86400000), dow = dia.getDay();
+      porEmail[em].filter(function(g){ return Number(g.dow) === dow; }).forEach(function(g) {
+        const hm = String(g.hora||'').split(':'); const ini = new Date(dia); ini.setHours(Number(hm[0])||0, Number(hm[1])||0, 0, 0);
+        const f = new Date(ini.getTime() + (Number(g.dur)||50)*60000);
+        if (feriadoDoDia(ini, em)) return;
+        const aqui = evs.filter(function(ev){ return ev.getStartTime() < f && ev.getEndTime() > ini; });
+        const bloqueado = aqui.some(function(ev){ return ev.getTag('tipo') === 'reuniao' || !/pilates/i.test(String(ev.getTag('servico')||'')); });
+        const turma = aqui.filter(function(ev){ return ehAulaPilates(ev) && !ausente(ev); });
+        const minha = pid ? turma.filter(function(ev){ return String(ev.getTag('paciente_id')||'') === String(pid); })[0] : null;
+        out.push({email: em, prof: String(prof.nome||'').split(' ')[0], inicio: ini.toISOString(), fim: f.toISOString(),
+          vagas: vagas, ocupadas: Math.min(vagas, turma.length), livres: bloqueado ? 0 : Math.max(0, vagas - turma.length),
+          bloqueado: bloqueado, passou: ini < agora,
+          minha: minha ? {id: minha.getId(), flex: minha.getTag('origem') === 'aluno_flex', aviso: !!minha.getTag('aviso_paciente'),
+            repos: /\[rp:/.test(minha.getDescription()||''), repos_aluno: minha.getTag('origem') === 'aluno_repos'} : null});
+      });
+    }
+  });
+  return out.sort(function(a,b){ return a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : (a.prof < b.prof ? -1 : 1); });
+}
+function minhasAulasNaSemana(pid, seg) {
+  const fim = new Date(seg.getTime() + 7*86400000);
+  return sessoesDoPaciente(pid, seg, fim).filter(function(x){ return ehAulaPilates(x.ev) && !ausente(x.ev); }).length;
+}
+function pilatesSemana(body, token) {
+  const a = alunoPilates(getInfoToken(token));
+  if (!a) return {ok:false, erro:'Sessão inválida'};
+  const ref = body.de ? new Date(String(body.de).slice(0,10) + 'T12:00:00') : new Date();
+  const seg = inicioSemana(ref);
+  const aulas = aulasDaSemana(seg, a.id);
+  return {ok:true, dados: {semana: Utilities.formatDate(seg, Session.getScriptTimeZone(), 'yyyy-MM-dd'), aulas: aulas,
+    flex: a.flex, usadas: a.flex ? minhasAulasNaSemana(a.id, seg) : 0,
+    antecedencia_h: numCfg('pilates_antecedencia_horas', 2), cancelar_h: numCfg('pilates_cancelar_horas', 6),
+    tem_grade: gradePilates().length > 0, repos: a.flex ? null : reposDoAluno(a)}};
+}
+function pilatesAgendar(body, token) {
+  const a = alunoPilates(getInfoToken(token));
+  if (!a) return {ok:false, erro:'Sessão inválida'};
+  const ini = new Date(body.inicio), em = String(body.email||'').toLowerCase();
+  let credito = null;
+  if (!a.flex) {
+    // Horario fixo: so agenda reposicao, com um credito valido
+    const rp = reposDoAluno(a);
+    const livres = rp.creditos.filter(function(c){ return !c.usado && !c.vencido; });
+    credito = (body.repos_de ? livres.filter(function(c){ return c.id === body.repos_de; })[0] : null) || livres[0];
+    if (!credito) return {ok:false, erro:'Você não tem reposição disponível. Ela aparece quando você desmarca uma aula com antecedência.'};
+    if (ini > new Date(credito.validade)) return {ok:false, erro:'Essa reposição vale até ' + Utilities.formatDate(new Date(credito.validade), Session.getScriptTimeZone(), 'dd/MM') + '. Escolha uma aula até essa data.'};
+  }
+  if (isNaN(ini)) return {ok:false, erro:'Horário inválido'};
+  const antec = numCfg('pilates_antecedencia_horas', 2);
+  if (ini.getTime() - Date.now() < antec*3600000) return {ok:false, erro:'Dá para agendar até ' + antec + ' horas antes da aula.'};
+  if (ini.getTime() - Date.now() > 35*86400000) return {ok:false, erro:'Dá para agendar com até 5 semanas de antecedência.'};
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const seg = inicioSemana(ini);
+    const aula = aulasDaSemana(seg, a.id).filter(function(x){ return x.email === em && x.inicio === ini.toISOString(); })[0];
+    if (!aula) return {ok:false, erro:'Essa aula não está na grade.'};
+    if (aula.minha) return {ok:false, erro:'Você já está nessa aula.'};
+    if (aula.livres <= 0) return {ok:false, lotado:true, erro:'Essa turma acabou de lotar. Escolha outro horário.'};
+    if (a.flex) {
+      const usadas = minhasAulasNaSemana(a.id, seg);
+      if (usadas >= a.flex) return {ok:false, erro:'Você já agendou ' + usadas + ' de ' + a.flex + (a.flex === 1 ? ' aula' : ' aulas') + ' desta semana.'};
+    }
+    const prof = equipeComAgenda().filter(function(p){ return p.email === em; })[0];
+    const cal = prof ? agendaDe(prof) : null;
+    if (!cal) return {ok:false, erro:'Agenda da instrutora indisponível. Fale com a recepção.'};
+    const tz = Session.getScriptTimeZone();
+    const desc = credito ? 'Sala: Pilates\nReposição: sessão de ' + Utilities.formatDate(new Date(credito.data), tz, 'dd/MM') + ' [rp:' + credito.id + ']\nAgendada pelo aluno'
+                         : 'Sala: Pilates\nAgendada pelo aluno (plano flexível)';
+    const ev = cal.createEvent(tituloEvento(a.nome, 'Pilates'), ini, new Date(aula.fim), {description: desc});
+    ev.setTag('origem', credito ? 'aluno_repos' : 'aluno_flex'); ev.setTag('paciente_id', a.id); ev.setTag('servico', 'Pilates');
+    ev.setTag('marcado_por', 'aluno'); ev.setTag('status', 'confirmado'); ev.setTag('confirmado_paciente', new Date().toISOString());
+    return {ok:true, id: ev.getId()};
+  } finally { lock.releaseLock(); }
+}
+function pilatesDesmarcar(body, token) {
+  const a = alunoPilates(getInfoToken(token));
+  if (!a) return {ok:false, erro:'Sessão inválida'};
+  const prof = equipeComAgenda().filter(function(p){ return p.email === String(body.email||'').toLowerCase(); })[0];
+  const cal = prof ? agendaDe(prof) : null;
+  const ev = cal ? cal.getEventById(body.evento_id) : null;
+  if (!ev || String(ev.getTag('paciente_id')||'') !== a.id) return {ok:false, erro:'Aula não encontrada'};
+  const origem = ev.getTag('origem');
+  if (origem === 'aluno_flex') {
+    const h = numCfg('pilates_cancelar_horas', 6);
+    if (ev.getStartTime().getTime() - Date.now() < h*3600000) return {ok:false, erro:'Faltam menos de ' + h + ' horas para a aula. Para desmarcar agora, fale com a recepção.'};
+    ev.deleteEvent();
+    return {ok:true};
+  }
+  // Horario fixo (ou reposicao): desmarcar com antecedencia nao conta falta
+  const R = regrasRepos();
+  if (ev.getStartTime().getTime() - Date.now() < R.desmarcar_h*3600000)
+    return {ok:false, tarde:true, erro:'Faltam menos de ' + R.desmarcar_h + ' horas para a aula: desmarcando agora, conta como falta. Se não puder vir, avise a recepção.'};
+  if (origem === 'aluno_repos') { ev.deleteEvent(); return {ok:true, devolvido:true}; }   // a reposicao volta a ficar disponivel
+  if (ehAulaPilates(ev) && /\[rp:/.test(ev.getDescription()||'')) { ev.deleteEvent(); return {ok:true, devolvido:true}; }
+  const rp = reposDoAluno(a);
+  const temCredito = creditosDoMes(rp, ev.getStartTime()) < rp.limite;
+  ev.setTag('status', 'justificada');
+  ev.setTag('desmarcado_aluno', new Date().toISOString());
+  ev.setTag('aviso_paciente', new Date().toISOString() + ' | desmarcou pela área do aluno');
+  if (temCredito) ev.setTag('credito_repos', '1');
+  if (!/^\[Não vem\] /.test(ev.getTitle())) ev.setTitle('[Não vem] ' + ev.getTitle());
+  return {ok:true, credito: temCredito ? ev.getId() : '', limite: rp.limite,
+    validade: temCredito ? new Date(ev.getStartTime().getTime() + R.prazo_dias*86400000).toISOString() : ''};
+}
+
 function responderPresenca(body, token) {
   const info = getInfoToken(token);
   if (!info || info.role !== 'paciente' || !info.refId) return {ok:false, erro:'Sessão inválida'};
